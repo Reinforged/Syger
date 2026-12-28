@@ -7,11 +7,11 @@ mkdir -p "$BUILD"
 cd "$ROOT"
 
 CC="${CC:-clang}"
-CFLAGS=(-Wall -Wextra -std=c17 -O2)
+CFLAGS=(-Wall -Wextra -std=gnu17 -O2)
 RTFLAGS=(-Wall -Wextra -std=gnu17 -O2)
 
 printf '[1/9] Building stage0 Syger interpreter...\n'
-"$CC" "${CFLAGS[@]}" compiler/*.c -o "$BUILD/Syger-stage0"
+"$CC" "${CFLAGS[@]}" compiler/*.c -o "$BUILD/Syger-stage0" -lm
 
 printf '[2/9] Running stage0 regression suite...\n'
 "$BUILD/Syger-stage0" examples/hello.sg > "$BUILD/hello.stage0.out"
@@ -27,15 +27,15 @@ fi
 
 printf '[4/9] Stage0 compiling the Syger-written compiler...\n'
 "$BUILD/Syger-stage0" selfhost/compiler.sg "$ROOT/selfhost/compiler.sg" "$BUILD/SygerCompiler-stage1.c" > /dev/null
-"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/SygerCompiler-stage1.c" selfhost/native_runtime.c -o "$BUILD/SygerCompiler-stage1"
+"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/SygerCompiler-stage1.c" selfhost/native_runtime.c -o "$BUILD/SygerCompiler-stage1" -lm
 
 printf '[5/9] Compiling and testing source programs with stage1...\n'
 "$BUILD/SygerCompiler-stage1" examples/hello.sg "$BUILD/hello.stage1.c" > /dev/null
-"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/hello.stage1.c" selfhost/native_runtime.c -o "$BUILD/hello.stage1"
+"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/hello.stage1.c" selfhost/native_runtime.c -o "$BUILD/hello.stage1" -lm
 "$BUILD/SygerCompiler-stage1" tests/selfhost/compiler_smoke.sg "$BUILD/smoke.stage1.c" > /dev/null
-"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/smoke.stage1.c" selfhost/native_runtime.c -o "$BUILD/smoke.stage1"
+"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/smoke.stage1.c" selfhost/native_runtime.c -o "$BUILD/smoke.stage1" -lm
 "$BUILD/SygerCompiler-stage1" tests/selfhost/primitives.sg "$BUILD/primitives.stage1.c" > /dev/null
-"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/primitives.stage1.c" selfhost/native_runtime.c -o "$BUILD/primitives.stage1"
+"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/primitives.stage1.c" selfhost/native_runtime.c -o "$BUILD/primitives.stage1" -lm
 "$BUILD/Syger-stage0" examples/hello.sg > "$BUILD/hello.interpreter.out"
 "$BUILD/hello.stage1" > "$BUILD/hello.native.out"
 cmp "$BUILD/hello.interpreter.out" "$BUILD/hello.native.out"
@@ -49,11 +49,11 @@ SYGER_BOOTSTRAP="$BUILD/Syger-stage0" "$ROOT/scripts/sygerc" tests/selfhost/comp
 cmp "$BUILD/smoke.interpreter.out" "$BUILD/smoke.wrapper.out"
 
 "$BUILD/SygerCompiler-stage1" tests/selfhost/semantics.sg "$BUILD/semantics.stage1.c" > /dev/null
-"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/semantics.stage1.c" selfhost/native_runtime.c -o "$BUILD/semantics.stage1"
+"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/semantics.stage1.c" selfhost/native_runtime.c -o "$BUILD/semantics.stage1" -lm
 "$BUILD/Syger-stage0" tests/selfhost/semantics.sg | cmp tests/selfhost/semantics.expected.txt -
 "$BUILD/semantics.stage1" | cmp tests/selfhost/semantics.expected.txt -
 "$BUILD/SygerCompiler-stage1" tests/selfhost/features.sg "$BUILD/features.stage1.c" > /dev/null
-"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/features.stage1.c" selfhost/native_runtime.c -o "$BUILD/features.stage1"
+"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/features.stage1.c" selfhost/native_runtime.c -o "$BUILD/features.stage1" -lm
 "$BUILD/Syger-stage0" tests/selfhost/features.sg | cmp tests/selfhost/features.expected.txt -
 "$BUILD/features.stage1" | cmp tests/selfhost/features.expected.txt -
 
@@ -61,12 +61,12 @@ CC="$CC" tests/run-error-tests.sh "$BUILD/Syger-stage0" "$BUILD/SygerCompiler-st
 
 printf '[6/9] Stage1 compiling itself to stage2...\n'
 "$BUILD/SygerCompiler-stage1" selfhost/compiler.sg "$BUILD/SygerCompiler-stage2.c" > /dev/null
-"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/SygerCompiler-stage2.c" selfhost/native_runtime.c -o "$BUILD/SygerCompiler-stage2"
+"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/SygerCompiler-stage2.c" selfhost/native_runtime.c -o "$BUILD/SygerCompiler-stage2" -lm
 
 printf '[7/9] Stage2 compiling itself to stage3...\n'
 "$BUILD/SygerCompiler-stage2" selfhost/compiler.sg "$BUILD/SygerCompiler-stage3.c" > /dev/null
 cmp "$BUILD/SygerCompiler-stage2.c" "$BUILD/SygerCompiler-stage3.c"
-"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/SygerCompiler-stage3.c" selfhost/native_runtime.c -o "$BUILD/SygerCompiler-stage3"
+"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/SygerCompiler-stage3.c" selfhost/native_runtime.c -o "$BUILD/SygerCompiler-stage3" -lm
 
 printf '[8/9] Checking stage1/stage2 output stability...\n'
 "$BUILD/SygerCompiler-stage2" examples/hello.sg "$BUILD/hello.stage2.c" > /dev/null

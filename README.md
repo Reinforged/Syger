@@ -19,7 +19,7 @@ print(settings["TAX_RATE"] * 100)
 You need Clang.
 
 ```bash
-clang -Wall -Wextra -std=c17 -O2 compiler/*.c -o Syger
+clang -Wall -Wextra -std=gnu17 -O2 compiler/*.c -o Syger -lm
 ./Syger examples/hello.sg
 ```
 

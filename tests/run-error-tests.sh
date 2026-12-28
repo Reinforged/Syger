@@ -31,7 +31,7 @@ for source in tests/errors/*.sg; do
     fi
 
     if "$COMPILER" "$source" "$WORK/program.c" > /dev/null 2> "$WORK/native.err"; then
-        "$CC" -std=gnu17 -O2 -w -I selfhost "$WORK/program.c" selfhost/native_runtime.c -o "$WORK/program"
+        "$CC" -std=gnu17 -O2 -w -I selfhost "$WORK/program.c" selfhost/native_runtime.c -o "$WORK/program" -lm
         "$WORK/program" > /dev/null 2> "$WORK/native.err"
     fi
 

@@ -34,7 +34,7 @@ that invalid syntax is rejected, and tests the `sygerc` wrapper.
 Build the bootstrap interpreter:
 
 ```bash
-clang -Wall -Wextra -std=c17 compiler/*.c -o Syger
+clang -Wall -Wextra -std=gnu17 compiler/*.c -o Syger -lm
 ```
 
 Run the complete language regression suite:
