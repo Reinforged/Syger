@@ -1219,7 +1219,7 @@ static Value evaluate_runtime_builtin(
             diagnostics_runtime_errorf("E3020", "check that the file exists and that the path is relative to where you run the program", "read_file could not open '%s'.", path.string);
         }
 
-        if (fseek(file, 0, SEEK_END) != 0)
+        if ((fgetc(file) == EOF && ferror(file)) || fseek(file, 0, SEEK_END) != 0)
         {
             fclose(file);
             diagnostics_runtime_errorf("E3021", NULL, "read_file could not read '%s'", path.string);

@@ -513,7 +513,7 @@ SygerValue syger_b_read_file(SygerValue path_value)
     const char *path = require_string(path_value, "read_file")->data;
     FILE *file = fopen(path, "rb");
     if (!file) syger_error("E3020", "check that the file exists and that the path is relative to where you run the program", "read_file could not open '%s'", path);
-    if (fseek(file, 0, SEEK_END) != 0) { fclose(file); syger_error("E3021", NULL, "read_file could not read '%s'", path); }
+    if ((fgetc(file) == EOF && ferror(file)) || fseek(file, 0, SEEK_END) != 0) { fclose(file); syger_error("E3021", NULL, "read_file could not read '%s'", path); }
     long length = ftell(file);
     if (length < 0 || fseek(file, 0, SEEK_SET) != 0) { fclose(file); syger_error("E3021", NULL, "read_file could not read '%s'", path); }
     SygerString *string = string_alloc(length, length);
