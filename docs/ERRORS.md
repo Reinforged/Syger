@@ -82,7 +82,7 @@ error[E0001]: Could not open file: mising.sg
   = help: Check that the file exists and is readable.
 ```
 
-Check the path. It is relative to the directory you run `Syger` from.
+Check the path. It is relative to the directory you run `Syger` from. If the message says `Could not read file`, the path exists but is probably a folder.
 
 ### E0003
 

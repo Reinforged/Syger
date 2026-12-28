@@ -16,6 +16,15 @@ printf '[1/9] Building stage0 Syger interpreter...\n'
 printf '[2/9] Running stage0 regression suite...\n'
 "$BUILD/Syger-stage0" examples/hello.sg > "$BUILD/hello.stage0.out"
 grep -q '=== ALL TESTS COMPLETE ===' "$BUILD/hello.stage0.out"
+if "$BUILD/Syger-stage0" tests > /dev/null 2> "$BUILD/folder.err"; then
+    echo "Syger accepted a folder as a program unexpectedly." >&2
+    exit 1
+fi
+if ! grep -qF 'error[E0001]: Could not read file: tests' "$BUILD/folder.err"; then
+    echo "Wrong error for a folder given as a program:" >&2
+    cat "$BUILD/folder.err" >&2
+    exit 1
+fi
 
 printf '[3/9] Testing self-hosting primitives...\n'
 "$BUILD/Syger-stage0" tests/selfhost/primitives.sg "$BUILD/primitives.stage0.txt" > "$BUILD/primitives.stage0.out"

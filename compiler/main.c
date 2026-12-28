@@ -16,6 +16,13 @@ static char *read_file(const char *path) {
         diagnostics_runtime_errorf("E0001", "Check that the file exists and is readable.", "Could not open file: %s", path);
     }
 
+    // Opening a folder can succeed; only reading from it fails.
+    if (fgetc(file) == EOF && ferror(file))
+    {
+        fclose(file);
+        diagnostics_runtime_errorf("E0001", "Check that the path is a file, not a folder, and that it is readable.", "Could not read file: %s", path);
+    }
+
     fseek(file, 0, SEEK_END);
     long size = ftell(file);
     rewind(file);
