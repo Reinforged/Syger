@@ -1,7 +1,3 @@
-# Imports data from JSON, CSV and a Python file, then summarises it.
-# Run it with ./Syger examples/import_demo.sg, or compile it with
-# ./scripts/sygerc and the data is baked into the executable.
-
 import "data/team.json" as team
 import "data/sales.csv" as sales
 import "data/settings.py" as settings

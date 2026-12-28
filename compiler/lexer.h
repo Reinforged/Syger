@@ -66,7 +66,7 @@ typedef struct {
     int indent_count;
     int pending_dedents;
     int at_line_start;
-    int bracket_depth; /* inside (), [] or {} newlines and indentation are ignored */
+    int bracket_depth;
 } Lexer;
 
 void lexer_init(Lexer *lexer, const char *source);

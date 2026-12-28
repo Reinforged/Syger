@@ -19,11 +19,6 @@ static char *copy_string(const char *source) {
     return result;
 }
 
-/*
- * Name interning: every identifier in the AST points at one shared copy of
- * its text, so the interpreter can compare names by pointer. Interned names
- * live for the whole program and are never freed individually.
- */
 typedef struct {
     char **slots;
     size_t capacity;

@@ -13,8 +13,6 @@ static void advance(Parser *parser)
     ast_current_line = parser->previous.line;
 }
 
-/* Statements are tagged with the line they start on, even when (like if
-   and while) the node is only created after parsing its whole body. */
 static void add_statement(AstNode *block, int line, AstNode *statement)
 {
     statement->line = line;
@@ -25,8 +23,6 @@ static void parser_error(Parser *parser, const char *message)
 {
     Token at = parser->current;
 
-    /* "Expected ..." at a line break or end of file reads better pointing
-       just past the last token on the previous line. */
     if (parser->previous.start != NULL &&
         (at.type == TOKEN_EOF || at.type == TOKEN_INDENT || at.type == TOKEN_DEDENT ||
          at.line > parser->previous.line))
@@ -87,7 +83,6 @@ static AstNode *parse_string(Parser *parser)
         exit(1);
     }
 
-    /* Decode escapes; the lexer has already rejected unknown ones. */
     const char *raw = parser->previous.start + 1;
     int out = 0;
 
@@ -113,7 +108,6 @@ static AstNode *parse_string(Parser *parser)
     return node;
 }
 
-/* Number text without the _ separators (1_000_000). */
 static char *number_text(Token token)
 {
     char *text = token_to_string(token);
@@ -213,7 +207,6 @@ static void *grow_array(void *items, int count, size_t size)
     return grown;
 }
 
-/* {key: value, ...}, possibly spread over several lines, trailing comma allowed. */
 static AstNode *parse_map(Parser *parser)
 {
     AstNode **keys = NULL;
@@ -652,7 +645,6 @@ static AstNode *parse_continue(void);
 
 static AstNode *parse_block(Parser *parser);
 
-/* for name in iterable */
 static AstNode *parse_for(Parser *parser)
 {
     if (parser->current.type != TOKEN_IDENTIFIER)
@@ -673,7 +665,6 @@ static AstNode *parse_for(Parser *parser)
     return node;
 }
 
-/* import "path" [as name]  ->  name = <import "path"> */
 static AstNode *parse_import(Parser *parser)
 {
     if (parser->current.type != TOKEN_STRING)
@@ -700,7 +691,6 @@ static AstNode *parse_import(Parser *parser)
     }
     else
     {
-        /* Default name: the file name without directory or extension. */
         const char *base = strrchr(path, '/');
         base = base ? base + 1 : path;
         size_t length = strcspn(base, ".");

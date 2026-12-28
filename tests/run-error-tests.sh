@@ -1,10 +1,4 @@
 #!/bin/bash
-# Checks error messages. For each tests/errors/NAME.sg:
-#  - the interpreter's stderr must equal tests/errors/NAME.expected exactly;
-#  - the native compiler (at compile time or when the program runs) must
-#    report the same error code, message and file:line.
-# Usage: tests/run-error-tests.sh <interpreter> <native-compiler>   (from the repo root)
-# Set UPDATE=1 to rewrite the .expected files from the interpreter.
 set -uo pipefail
 
 INTERPRETER="$1"
@@ -35,7 +29,6 @@ for source in tests/errors/*.sg; do
         "$WORK/program" > /dev/null 2> "$WORK/native.err"
     fi
 
-    # Header and location must agree; the interpreter may add a column.
     want="$(head -2 "$expected" | sed -E 's/(:[0-9]+):[0-9]+$/\1/')"
     got="$(head -2 "$WORK/native.err")"
     if [[ "$want" != "$got" ]]; then

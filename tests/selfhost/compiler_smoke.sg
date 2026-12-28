@@ -1,4 +1,3 @@
-# This fixture exercises the important paths through the Syger-to-C compiler.
 fun factorial(n)
     if n <= 1
         return 1
@@ -23,7 +22,6 @@ else
 print(values)
 print("# comments are ignored")
 
-# A short-circuit test: the right side should not be evaluated.
 fun should_not_run()
     print("unexpected side effect")
     return true

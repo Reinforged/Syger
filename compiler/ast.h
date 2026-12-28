@@ -33,7 +33,7 @@ typedef struct AstNode AstNode;
 
 struct AstNode {
     AstNodeType type;
-    int line; /* source line, for error messages */
+    int line;
 
     union {
         struct {
@@ -57,7 +57,7 @@ struct AstNode {
             char *name;
             AstNode **arguments;
             int argument_count;
-            int kind; /* cached dispatch: 0 = not yet resolved */
+            int kind;
         } call;
         
         struct {
@@ -140,10 +140,8 @@ struct AstNode {
     };
 };
 
-/* Returns the shared copy of name; equal names give equal pointers. */
 char *ast_intern(const char *name);
 
-/* Line given to newly created nodes; the parser keeps it up to date. */
 extern int ast_current_line;
 
 AstNode *ast_create_program(void);
@@ -209,7 +207,6 @@ AstNode *ast_create_index_assignment(
 AstNode *ast_create_float(double value);
 AstNode *ast_create_map(AstNode **keys, AstNode **values, int count);
 AstNode *ast_create_for(const char *variable, AstNode *iterable, AstNode *body);
-/* The value of `import "path" as name`; the parser wraps it in an assignment. */
 AstNode *ast_create_import(const char *path);
 void ast_print(AstNode *node, int indent);
 void ast_free(AstNode *node);

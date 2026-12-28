@@ -91,8 +91,6 @@ void builtin_check_arity(const char *name, int count)
     diagnostics_runtime_errorf("E3003", help, "%s expects %d to %d arguments, got %d", name, info->min_arguments, info->max_arguments, count);
 }
 
-/* ---- argument helpers ----------------------------------------------------------- */
-
 _Noreturn static void type_error(const char *name, const char *expected, const Value *got)
 {
     diagnostics_runtime_errorf("E3011", NULL, "%s requires %s (got %s)", name, expected, value_type_name(got->type));
@@ -134,8 +132,6 @@ static Value int_from_double(const char *name, double number)
 
     return value_int((long)number);
 }
-
-/* ---- data files -------------------------------------------------------------------- */
 
 static Value data_to_value(const DataNode *node)
 {
@@ -200,7 +196,6 @@ void builtins_set_script(const char *path)
 
 typedef enum { LOAD_OK, LOAD_MISSING, LOAD_UNREADABLE, LOAD_INVALID } LoadStatus;
 
-/* Reads and parses a data file. On failure, message describes the problem. */
 static LoadStatus load_file(const char *path, Value *result, char *message, size_t size)
 {
     FILE *file = fopen(path, "rb");
@@ -302,8 +297,6 @@ Value builtin_import(const char *path)
     return load_or_fail(full, "import paths are relative to the .sg file that imports them");
 }
 
-/* ---- sorting ----------------------------------------------------------------------- */
-
 static int compare_values(const void *a, const void *b)
 {
     const Value *x = a, *y = b;
@@ -344,8 +337,6 @@ void builtin_sort(Value *array)
 
     qsort(array->array.elements, (size_t)array->array.count, sizeof(Value), compare_values);
 }
-
-/* ---- strings ----------------------------------------------------------------------- */
 
 static Value split(const char *text, size_t length, const char *separator)
 {
@@ -468,8 +459,6 @@ static Value parse_number_string(const char *name, const char *text, int want_in
 
     diagnostics_runtime_errorf("E3029", NULL, "%s can't convert \"%s\" to a number", name, text);
 }
-
-/* ---- dispatch ---------------------------------------------------------------------- */
 
 static Value reduce(const char *name, Value *array)
 {
@@ -797,8 +786,6 @@ Value builtin_call(const char *name, Value *args, int count)
 {
     builtin_check_arity(name, count);
 
-    /* call() always returns its own value (copied or new), never an argument
-       itself, so the arguments can all be released. */
     Value result = call(name, args, count);
 
     for (int i = 0; i < count; i++)

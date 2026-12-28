@@ -9,13 +9,10 @@
 #include <string.h>
 #include <unistd.h>
 
-/* The data-file parsers are shared with the interpreter. */
 #include "../compiler/data.c"
 
 static int runtime_argc = 0;
 static char **runtime_argv = NULL;
-
-/* ---- errors -------------------------------------------------------------- */
 
 long syger_line = 0;
 const char *syger_source_path = NULL;
@@ -38,7 +35,6 @@ static int count_digits(long n)
     return count;
 }
 
-/* Prints one line of the source file, if it can still be read. */
 static int print_source_line(long line, int width)
 {
     if (syger_source_path == NULL || line <= 0) return 0;
@@ -91,7 +87,6 @@ _Noreturn void syger_error(const char *code, const char *help, const char *forma
     report(code, help, message);
 }
 
-/* Only for conditions that indicate a bug in Syger itself. */
 _Noreturn void syger_fail(const char *message)
 {
     report("E9001", "this is a bug in Syger; please report it", message);
@@ -146,8 +141,6 @@ static void *checked_realloc(void *pointer, size_t size)
     return memory;
 }
 
-/* ---- program lifetime ---------------------------------------------------- */
-
 void syger_runtime_set_arguments(int argc, char **argv)
 {
     runtime_argc = argc > 0 ? argc - 1 : 0;
@@ -158,8 +151,6 @@ void syger_runtime_shutdown(void)
 {
     fflush(stdout);
 }
-
-/* ---- strings ------------------------------------------------------------- */
 
 static SygerString *string_alloc(long length, long capacity)
 {
@@ -199,7 +190,6 @@ SygerValue syger_string_literal(const char *text, long length)
     return value;
 }
 
-/* Immortal one-character strings so char_at never allocates. */
 static SygerValue single_chars[256];
 static int single_chars_ready = 0;
 
@@ -222,8 +212,6 @@ static SygerValue empty_string(void)
     if (!ready) { empty = syger_string_literal("", 0); ready = 1; }
     return empty;
 }
-
-/* ---- arrays -------------------------------------------------------------- */
 
 static SygerArray *array_alloc(long capacity)
 {
@@ -288,8 +276,6 @@ void syger_free_object(SygerValue value)
     }
 }
 
-/* ---- equality and rendering ---------------------------------------------- */
-
 static SygerValue *map_find(const SygerValue *map, const SygerValue *key);
 
 int syger_equal(const SygerValue *left, const SygerValue *right)
@@ -346,8 +332,6 @@ static void text_append(TextBuffer *buffer, const char *text, size_t length)
     buffer->data[buffer->length] = '\0';
 }
 
-/* Same rules as the interpreter: plain decimal for ordinary magnitudes,
-   the fewest digits that read back exactly, and always a '.' or exponent. */
 static void format_float(double number, char *buffer, size_t size)
 {
     if (isnan(number)) { snprintf(buffer, size, "nan"); return; }
@@ -400,8 +384,6 @@ static void render(TextBuffer *buffer, const SygerValue *value)
     }
 }
 
-/* ---- string operators ---------------------------------------------------- */
-
 void syger_append_assign(SygerValue *slot, SygerValue value)
 {
     if (slot->type == SYGER_STRING && value.type == SYGER_STRING && slot->as.string->refcount == 1) {
@@ -424,8 +406,6 @@ void syger_append_assign(SygerValue *slot, SygerValue value)
     syger_set(slot, syger_add(syger_retain(*slot), value));
 }
 
-/* ---- builtins ------------------------------------------------------------ */
-
 static long require_int(SygerValue value, const char *name)
 {
     if (value.type != SYGER_INT) syger_error("E3011", NULL, "%s requires an integer (got %s)", name, type_name(value.type));
@@ -444,7 +424,6 @@ static SygerArray *require_array(SygerValue value, const char *name)
     return value.as.array;
 }
 
-/* Lvalue arrays are made unique before being mutated in place. */
 static SygerArray *mutable_array(SygerValue *value, const char *name)
 {
     require_array(*value, name);
@@ -732,8 +711,6 @@ SygerValue syger_b_sort(SygerValue *target)
     return syger_int(0);
 }
 
-/* ---- maps ------------------------------------------------------------------ */
-
 static int is_map_key(const SygerValue *key)
 {
     return key->type == SYGER_STRING || key->type == SYGER_INT;
@@ -841,7 +818,6 @@ static void map_make_unique(SygerValue *value)
     syger_release(old);
 }
 
-/* Pointer to the value under key (consumed), adding none if it is missing. */
 static SygerValue *map_slot(SygerValue *value, SygerValue key)
 {
     map_make_unique(value);
@@ -898,8 +874,6 @@ SygerValue syger_map_new(long count, SygerValue *pairs)
     return map;
 }
 
-/* ---- errors that need maps ------------------------------------------------- */
-
 static int edit_distance(const char *a, const char *b)
 {
     int n = (int)strlen(a), m = (int)strlen(b);
@@ -950,8 +924,6 @@ static _Noreturn void index_error(long index, long count)
     else snprintf(help, sizeof(help), "valid indexes are 0 to %ld", count - 1);
     syger_error("E3007", help, "index %ld is out of bounds for an array of length %ld", index, count);
 }
-
-/* ---- operators ------------------------------------------------------------- */
 
 static const char *const operator_symbols[] = { "+", "-", "*", "/", "%", "<", "<=", ">", ">=" };
 
@@ -1026,8 +998,6 @@ SygerValue syger_binary_slow(int op, SygerValue left, SygerValue right)
     syger_error("E3018", help, "cannot use '%s' on %s and %s", operator_symbols[op], type_name(left.type), type_name(right.type));
 }
 
-/* ---- indexing slow paths ----------------------------------------------------- */
-
 SygerValue *syger_place_slow(SygerValue *container, SygerValue index, int mode)
 {
     if (container->type == SYGER_MAP) {
@@ -1060,8 +1030,6 @@ SygerValue syger_index_slow(SygerValue container, SygerValue index)
     return result;
 }
 
-/* ---- for loops --------------------------------------------------------------- */
-
 long syger_iter_count(const SygerValue *sequence)
 {
     switch (sequence->type) {
@@ -1092,8 +1060,6 @@ void syger_range_check_step(long step)
 {
     if (step == 0) syger_error("E3011", "use a positive step to count up or a negative one to count down", "range step cannot be 0");
 }
-
-/* ---- value builtins ------------------------------------------------------------ */
 
 _Noreturn static void type_error(const char *name, const char *expected, const SygerValue *got)
 {
@@ -1428,8 +1394,6 @@ static SygerValue affix(const char *name, SygerValue text, SygerValue part, int 
 
 SygerValue syger_b_starts_with(SygerValue text, SygerValue prefix) { return affix("starts_with", text, prefix, 1); }
 SygerValue syger_b_ends_with(SygerValue text, SygerValue suffix) { return affix("ends_with", text, suffix, 0); }
-
-/* ---- data files ---------------------------------------------------------------- */
 
 static SygerValue data_to_value(const DataNode *node)
 {

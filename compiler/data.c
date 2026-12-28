@@ -8,8 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* ---- nodes ------------------------------------------------------------------ */
-
 static void *data_alloc(size_t size)
 {
     void *memory = calloc(1, size ? size : 1);
@@ -104,7 +102,6 @@ static int keys_match(const DataNode *a, const DataNode *b)
     return a->length == b->length && memcmp(a->string, b->string, a->length) == 0;
 }
 
-/* Later duplicates replace earlier ones, like most JSON parsers. */
 static void map_put(DataNode *map, DataNode *key, DataNode *value)
 {
     for (int i = 0; i < map->count; i++)
@@ -146,8 +143,6 @@ void data_free(DataNode *node)
     free(node->string);
     free(node);
 }
-
-/* ---- shared reader state ------------------------------------------------------ */
 
 typedef struct {
     const char *text;
@@ -196,7 +191,6 @@ static int next(Reader *reader)
     return c;
 }
 
-/* Growable byte buffer for decoding strings. */
 typedef struct {
     char *data;
     size_t length;
@@ -281,8 +275,6 @@ static unsigned long read_hex(Reader *reader, int digits)
     return value;
 }
 
-/* Parses an integer or float written in decimal. Returns 0 if the text
-   between start and end is not a whole number literal. */
 static int parse_number_text(const char *start, size_t length, DataNode **out)
 {
     char text[128];
@@ -337,8 +329,6 @@ static int parse_number_text(const char *start, size_t length, DataNode **out)
     return 0;
 }
 
-/* ---- JSON --------------------------------------------------------------------- */
-
 static void json_space(Reader *reader)
 {
     while (peek(reader) == ' ' || peek(reader) == '\t' || peek(reader) == '\n' || peek(reader) == '\r')
@@ -365,7 +355,7 @@ static int match_word(Reader *reader, const char *word)
 static DataNode *json_string(Reader *reader)
 {
     Buffer buffer = {0};
-    next(reader); /* opening quote */
+    next(reader);
 
     while (1)
     {
@@ -593,9 +583,6 @@ static DataNode *parse_json(Reader *reader)
     return value;
 }
 
-/* ---- CSV / TSV ---------------------------------------------------------------- */
-
-/* Fields that look exactly like numbers become numbers; "007" stays text. */
 static DataNode *csv_field_value(const char *text, size_t length)
 {
     size_t i = 0;
@@ -724,7 +711,6 @@ static DataNode *parse_csv(Reader *reader, char separator)
     {
         if (header->items[i]->type != DATA_STRING)
         {
-            /* A numeric-looking header is still a column name. */
             char text[64];
             DataNode *old = header->items[i];
 
@@ -753,7 +739,6 @@ static DataNode *parse_csv(Reader *reader, char separator)
             break;
         }
 
-        /* Skip blank lines. */
         if (fields->count == 1 && fields->items[0]->type == DATA_STRING && fields->items[0]->length == 0)
         {
             data_free(fields);
@@ -782,8 +767,6 @@ static DataNode *parse_csv(Reader *reader, char separator)
     data_free(header);
     return rows;
 }
-
-/* ---- .env --------------------------------------------------------------------- */
 
 static DataNode *parse_env(Reader *reader)
 {
@@ -873,7 +856,6 @@ static DataNode *parse_env(Reader *reader)
         {
             while (peek(reader) != -1 && peek(reader) != '\n' && peek(reader) != '\r')
             {
-                /* " #" starts a comment in an unquoted value */
                 if (peek(reader) == '#' && buffer.length > 0 &&
                     (buffer.data[buffer.length - 1] == ' ' || buffer.data[buffer.length - 1] == '\t'))
                 {
@@ -899,9 +881,6 @@ static DataNode *parse_env(Reader *reader)
     return map;
 }
 
-/* ---- Python constants ------------------------------------------------------------ */
-
-/* Skips spaces, and inside brackets also newlines, comments and continuations. */
 static void py_space(Reader *reader, int in_brackets)
 {
     while (1)
@@ -936,7 +915,6 @@ static void py_space(Reader *reader, int in_brackets)
     }
 }
 
-/* Marker for "this is valid Python but not a constant": the statement is skipped. */
 static jmp_buf *py_skip;
 
 static void py_not_constant(void)
@@ -944,13 +922,11 @@ static void py_not_constant(void)
     longjmp(*py_skip, 1);
 }
 
-/* skipping: true while skipping a statement, where f-strings are just strings. */
 static int py_string_start_mode(Reader *reader, int *raw, int *quote, int *triple, int skipping)
 {
     size_t offset = 0;
     *raw = 0;
 
-    /* Prefixes: r, b, u, rb, br (f-strings are not constants). */
     while (offset < 2)
     {
         int c = tolower(peek_at(reader, offset));
@@ -1110,7 +1086,7 @@ static DataNode *py_number(Reader *reader, int negative)
 
     if (peek(reader) == 'j' || peek(reader) == 'J')
     {
-        py_not_constant(); /* complex numbers */
+        py_not_constant();
     }
 
     DataNode *node = NULL;
@@ -1129,7 +1105,6 @@ static DataNode *py_number(Reader *reader, int negative)
     return node;
 }
 
-/* A comma-separated sequence ending in close; returns 1 if a comma was seen. */
 static int py_sequence(Reader *reader, int close, DataNode *array, int depth)
 {
     int saw_comma = 0;
@@ -1177,7 +1152,6 @@ static DataNode *py_value(Reader *reader, int in_brackets, int depth)
         Buffer buffer = {0};
         py_string_body(reader, &buffer, raw, quote, triple);
 
-        /* Adjacent literals join: "a" "b" is "ab". */
         while (1)
         {
             size_t saved = reader->position;
@@ -1229,7 +1203,6 @@ static DataNode *py_value(Reader *reader, int in_brackets, int depth)
         DataNode *array = node_new(DATA_ARRAY);
         int saw_comma = py_sequence(reader, ')', array, depth);
 
-        /* (x) is just x; (x,) and () are tuples. */
         if (array->count == 1 && !saw_comma)
         {
             DataNode *inner = array->items[0];
@@ -1257,7 +1230,6 @@ static DataNode *py_value(Reader *reader, int in_brackets, int depth)
 
         if (peek(reader) != ':')
         {
-            /* A set: keep it as an array. */
             DataNode *array = node_new(DATA_ARRAY);
             array_push(array, first);
 
@@ -1336,7 +1308,6 @@ static DataNode *py_value(Reader *reader, int in_brackets, int depth)
     return NULL;
 }
 
-/* Skips to the end of the current logical line, minding brackets and strings. */
 static void py_skip_statement(Reader *reader)
 {
     int depth = 0;
@@ -1409,7 +1380,6 @@ static DataNode *parse_py(Reader *reader)
         int statement_line = reader->line;
         int c = peek(reader);
 
-        /* Only unindented NAME = literal statements are constants. */
         if (!(isalpha(c) || c == '_'))
         {
             py_skip_statement(reader);
@@ -1424,7 +1394,6 @@ static DataNode *parse_py(Reader *reader)
         size_t name_end = reader->position;
         py_space(reader, 0);
 
-        /* NAME: type = value */
         if (peek(reader) == ':')
         {
             while (peek(reader) != -1 && peek(reader) != '=' && peek(reader) != '\n')
@@ -1467,7 +1436,6 @@ static DataNode *parse_py(Reader *reader)
         }
         else
         {
-            /* Not a literal (a call, an expression...): skip the whole statement. */
             reader->position = statement_start;
             reader->line = statement_line;
             py_skip_statement(reader);
@@ -1477,8 +1445,6 @@ static DataNode *parse_py(Reader *reader)
     py_skip = outer;
     return constants;
 }
-
-/* ---- entry points ---------------------------------------------------------------- */
 
 static int ends_with(const char *text, const char *suffix)
 {
@@ -1523,7 +1489,6 @@ DataNode *data_parse(const char *text, size_t length, const char *format, DataEr
     error->line = 0;
     error->message[0] = '\0';
 
-    /* A UTF-8 byte order mark is not part of the data. */
     if (length >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0)
     {
         reader->position = 3;
@@ -1550,7 +1515,7 @@ DataNode *data_parse(const char *text, size_t length, const char *format, DataEr
     }
     else
     {
-        result = NULL; /* nodes allocated before the error are leaked; errors end the program */
+        result = NULL;
     }
 
     free(reader);

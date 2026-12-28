@@ -41,15 +41,6 @@ struct Environment {
     Environment *next_free;
 };
 
-/*
- * Variable and function names are interned by the AST (see ast_intern), so
- * every lookup below compares names by pointer instead of with strcmp.
- *
- * Environments are created for every function call and every executed
- * block, so finished ones go on a free list and are reused along with their
- * variable arrays instead of being malloc'd and freed each time.
- */
-
 static Environment *global_environment = NULL;
 static Environment *free_environments = NULL;
 static int runtime_argument_count = 0;
@@ -152,8 +143,6 @@ static Function *find_function(
     return NULL;
 }
 
-/* The variable an assignment would update: searched up to the nearest
-   function scope, like set_variable. */
 static Variable *find_assignable_variable(
     Environment *environment,
     const char *name
@@ -179,7 +168,6 @@ static Variable *find_assignable_variable(
     return NULL;
 }
 
-/* Adds a new variable to this environment without searching first. */
 static void define_variable(
     Environment *environment,
     char *name,
@@ -280,8 +268,6 @@ static void define_function(
 
     environment->functions = functions;
 
-    /* Names and parameter lists are borrowed from the AST, which outlives
-       the interpreter run. */
     Function *new_function =
         &environment->functions[environment->function_count];
     new_function->name = name;
@@ -363,7 +349,6 @@ _Noreturn static void index_error(long index, int count)
     );
 }
 
-/* Usage strings for builtins, shown when they get the wrong arguments. */
 static const char *const builtin_usages[][2] = {
     {"print", "print(value, ...)"}, {"eprint", "eprint(value, ...)"},
     {"length", "length(text_array_or_map)"}, {"append", "append(array, value)"},
@@ -409,8 +394,6 @@ static void check_builtin_arity(AstNode *node, int expected)
         );
     }
 }
-
-/* ---- error help texts ----------------------------------------------------- */
 
 static const char *const builtin_function_names[] = {
     "print", "length", "append", "pop", "insert", "remove", "contains",
@@ -564,11 +547,6 @@ _Noreturn static void key_error(const Value *map, const Value *key)
     diagnostics_runtime_errorf("E3023", "use contains(map, key) to check first, or get(map, key, default)", "key %ld not found in map", key->integer);
 }
 
-/*
- * Finds container[index] for arrays and maps. With mutable the container
- * is made unique first (copy-on-write); with insert a missing map key is
- * added (for m[key] = value). Consumes index.
- */
 static Value *index_place(Value *container, Value index, int mutable, int insert)
 {
     if (container->type == VALUE_MAP)
@@ -1440,7 +1418,6 @@ static Value evaluate_index(
     Value container = evaluate(array_node, environment);
     Value index = evaluate(index_node, environment);
 
-    /* Strings can be indexed for reading: "abc"[1] is "b". */
     if (container.type == VALUE_STRING && index.type == VALUE_INT)
     {
         long length = (long)value_string_length(&container);
@@ -1470,7 +1447,6 @@ static double number_of(const Value *value)
     return value->type == VALUE_INT ? (double)value->integer : value->number;
 }
 
-/* Applies a binary operator (other than and/or) to evaluated operands. */
 static Value binary_values(AstNode *node, Value left, Value right)
 {
     TokenType operator = node->binary.operator;
@@ -1560,7 +1536,6 @@ static Value binary_values(AstNode *node, Value left, Value right)
         }
     }
 
-    /* [1, 2] + [3] is [1, 2, 3]. */
     if (operator == TOKEN_PLUS && left.type == VALUE_ARRAY && right.type == VALUE_ARRAY)
     {
         Value joined = value_array(left.array.count + right.array.count);
@@ -1585,11 +1560,6 @@ static Value binary_values(AstNode *node, Value left, Value right)
 
 static Value evaluate_general(AstNode *node, Environment *environment);
 
-/*
- * Hot-path evaluator: handles the most frequent nodes (integers, variable
- * reads, integer arithmetic and comparisons) in a small function, and hands
- * everything else to evaluate_general.
- */
 static Value evaluate(
     AstNode *node,
     Environment *environment
@@ -1788,7 +1758,6 @@ static Value evaluate_general(
 
     if (node->type == AST_CALL)
     {
-        /* Resolve which kind of call this is once, then reuse it. */
         if (node->call.kind == 0)
         {
             node->call.kind = classify_call(node->call.name);
@@ -1878,8 +1847,6 @@ static Value evaluate_general(
             diagnostics_runtime_errorf("E3003", function_signature_help(function), "function '%s' expects %d argument(s), got %d", node->call.name, function->parameter_count, node->call.argument_count);
         }
 
-        /* Lexical scoping: a function sees its own locals and the globals,
-           never the local variables of whoever called it. */
         Environment *function_environment =
             environment_create_function(global_environment);
 
@@ -1996,7 +1963,6 @@ static Value evaluate_general(
     diagnostics_runtime_errorf("E9001", "Provide a valid expression.", "invalid expression.\n");
 }
 
-/* Runs one iteration of a for loop body with the loop variable bound. */
 static int run_for_body(AstNode *node, Environment *environment, Value item, ExecutionResult *result)
 {
     Environment *block = environment_create(environment);
@@ -2034,7 +2000,6 @@ static ExecutionResult execute_for(AstNode *node, Environment *environment)
     ExecutionResult result = { 0, 0, 0, value_int(0) };
     AstNode *iterable = node->for_statement.iterable;
 
-    /* for i in range(...) counts directly instead of building an array. */
     if (iterable->type == AST_CALL && strcmp(iterable->call.name, "range") == 0 &&
         iterable->call.argument_count >= 1 && iterable->call.argument_count <= 3)
     {
@@ -2074,7 +2039,6 @@ static ExecutionResult execute_for(AstNode *node, Environment *environment)
         return result;
     }
 
-    /* Iterate over a copy, so changing the original inside the loop is safe. */
     Value sequence = evaluate(iterable, environment);
 
     if (sequence.type == VALUE_ARRAY)
@@ -2168,7 +2132,6 @@ static ExecutionResult execute(
         {
             AstNode *value_node = node->variable_declaration.value;
 
-            /* Fast path for x = x + e: update x in place. */
             if (value_node->type == AST_BINARY &&
                 value_node->binary.operator == TOKEN_PLUS &&
                 value_node->binary.left->type == AST_VARIABLE_REFERENCE &&

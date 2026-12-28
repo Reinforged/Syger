@@ -1,23 +1,6 @@
 #ifndef SYGER_NATIVE_RUNTIME_H
 #define SYGER_NATIVE_RUNTIME_H
 
-/*
- * Syger native runtime.
- *
- * Values are 16 bytes: a type tag plus an integer, boolean or object pointer.
- * Strings and arrays live on the heap and are reference counted. Syger has
- * value semantics for arrays (assigning or passing an array behaves like a
- * copy), which is implemented with copy-on-write: copying a value only bumps
- * a reference count, and an array is cloned only when it is mutated while
- * shared. Because a shared array is always cloned before mutation, reference
- * cycles cannot form and plain reference counting frees everything.
- *
- * Ownership convention used by generated code: every expression produces an
- * owned value, and every function that receives a SygerValue by value
- * consumes it (releases it or stores it). Pointers (SygerValue *) are
- * borrowed lvalues used for assignment and in-place mutation.
- */
-
 #include <stddef.h>
 
 typedef enum {
@@ -26,7 +9,7 @@ typedef enum {
     SYGER_INT,
     SYGER_BOOL,
     SYGER_FLOAT,
-    SYGER_STRING, /* every type from here on is a reference-counted object */
+    SYGER_STRING,
     SYGER_ARRAY,
     SYGER_MAP
 } SygerType;
@@ -49,7 +32,7 @@ typedef struct SygerValue {
 } SygerValue;
 
 struct SygerString {
-    long refcount; /* negative: immortal (string literals) */
+    long refcount;
     long length;
     long capacity;
     char data[];
@@ -67,32 +50,14 @@ typedef struct {
     SygerValue value;
 } SygerMapEntry;
 
-/* Insertion-ordered hash map; keys are strings or integers. */
 struct SygerMap {
     long refcount;
     long count;
     long capacity;
     SygerMapEntry *entries;
-    long *slots;        /* open-addressing index into entries, -1 = empty */
-    long slot_capacity; /* power of two */
+    long *slots;
+    long slot_capacity;
 };
-
-/* ---- errors -------------------------------------------------------------- */
-
-/*
- * Errors print in the same format as the interpreter:
- *
- *   error[E3007]: index 3 is out of bounds for an array of length 3
- *    --> program.sg:4
- *      |
- *    4 |     print(items[i])
- *      |
- *      = help: valid indexes are 0 to 2
- *      = note: in function 'show', called from line 9
- *
- * Generated code keeps syger_line up to date (one store per statement) and
- * records calls with syger_enter/syger_leave for the traceback.
- */
 
 extern long syger_line;
 extern const char *syger_source_path;
@@ -125,12 +90,8 @@ _Noreturn void syger_error(const char *code, const char *help, const char *forma
 _Noreturn void syger_fail(const char *message);
 _Noreturn void syger_failf(const char *format, ...);
 
-/* ---- program lifetime ---------------------------------------------------- */
-
 void syger_runtime_set_arguments(int argc, char **argv);
 void syger_runtime_shutdown(void);
-
-/* ---- constructors -------------------------------------------------------- */
 
 static inline SygerValue syger_int(long value)
 {
@@ -161,10 +122,7 @@ SygerValue syger_string_n(const char *text, long length);
 SygerValue syger_string(const char *text);
 SygerValue syger_string_literal(const char *text, long length);
 SygerValue syger_array_new(long count, SygerValue *items);
-/* pairs holds key, value, key, value, ... (2 * count values, consumed). */
 SygerValue syger_map_new(long count, SygerValue *pairs);
-
-/* ---- reference counting -------------------------------------------------- */
 
 void syger_free_object(SygerValue value);
 
@@ -181,15 +139,12 @@ static inline void syger_release(SygerValue value)
     }
 }
 
-/* Replace *slot with value (consumed), releasing the previous contents. */
 static inline void syger_set(SygerValue *slot, SygerValue value)
 {
     SygerValue old = *slot;
     *slot = value;
     syger_release(old);
 }
-
-/* ---- variables ----------------------------------------------------------- */
 
 _Noreturn void syger_undefined_variable(const char *name);
 
@@ -204,14 +159,11 @@ static inline SygerValue syger_global_get(SygerValue *slot, const char *name)
     return syger_retain(*syger_global_ptr(slot, name));
 }
 
-/* ---- operators ----------------------------------------------------------- */
-
 enum {
     SYGER_OP_ADD, SYGER_OP_SUB, SYGER_OP_MUL, SYGER_OP_DIV, SYGER_OP_MOD,
     SYGER_OP_LT, SYGER_OP_LE, SYGER_OP_GT, SYGER_OP_GE
 };
 
-/* Everything except int-with-int: floats, strings, arrays, and errors. */
 SygerValue syger_binary_slow(int op, SygerValue left, SygerValue right);
 int syger_equal(const SygerValue *left, const SygerValue *right);
 
@@ -282,7 +234,6 @@ static inline int syger_truth(SygerValue v)
     return v.as.boolean;
 }
 
-/* Operand of and/or. */
 static inline int syger_logic_operand(SygerValue v, const char *operator)
 {
     if (__builtin_expect(v.type != SYGER_BOOL, 0)) {
@@ -304,18 +255,13 @@ static inline SygerValue syger_neg(SygerValue v)
     return syger_int(-v.as.integer);
 }
 
-/* text = text + value, growing text in place when it is not shared. */
 void syger_append_assign(SygerValue *slot, SygerValue value);
 
-/* x = x + value */
 static inline void syger_add_assign(SygerValue *slot, SygerValue value)
 {
     if (SYGER_BOTH_INT(*slot, value)) { slot->as.integer += value.as.integer; return; }
     syger_append_assign(slot, value);
 }
-
-/* ---- indexing ------------------------------------------------------------ */
-/* Arrays take the inline fast path; maps, strings and errors go out of line. */
 
 void syger_make_unique(SygerValue *array);
 SygerValue syger_index_slow(SygerValue container, SygerValue index);
@@ -326,7 +272,6 @@ enum { SYGER_PLACE_READ, SYGER_PLACE_CHANGE, SYGER_PLACE_ASSIGN };
 #define SYGER_ARRAY_INDEX_OK(c, i) \
     ((c).type == SYGER_ARRAY && (i).type == SYGER_INT && (i).as.integer >= 0 && (i).as.integer < (c).as.array->count)
 
-/* container[index] as an owned value; consumes both. */
 static inline SygerValue syger_index(SygerValue container, SygerValue index)
 {
     if (__builtin_expect(!SYGER_ARRAY_INDEX_OK(container, index), 0)) return syger_index_slow(container, index);
@@ -335,21 +280,18 @@ static inline SygerValue syger_index(SygerValue container, SygerValue index)
     return result;
 }
 
-/* container[index] read through a variable, without copying the container. */
 static inline SygerValue syger_index_at(SygerValue *container, SygerValue index)
 {
     if (__builtin_expect(!SYGER_ARRAY_INDEX_OK(*container, index), 0)) return syger_index_slow(syger_retain(*container), index);
     return syger_retain(container->as.array->items[index.as.integer]);
 }
 
-/* Borrowed pointer to an element, for reading deeper (a[i][j]). */
 static inline SygerValue *syger_elem_ptr(SygerValue *container, SygerValue index)
 {
     if (__builtin_expect(!SYGER_ARRAY_INDEX_OK(*container, index), 0)) return syger_place_slow(container, index, SYGER_PLACE_READ);
     return &container->as.array->items[index.as.integer];
 }
 
-/* Pointer to an element that will be changed; makes the container unique. */
 static inline SygerValue *syger_index_ptr(SygerValue *container, SygerValue index)
 {
     if (__builtin_expect(!SYGER_ARRAY_INDEX_OK(*container, index), 0)) return syger_place_slow(container, index, SYGER_PLACE_CHANGE);
@@ -357,7 +299,6 @@ static inline SygerValue *syger_index_ptr(SygerValue *container, SygerValue inde
     return &container->as.array->items[index.as.integer];
 }
 
-/* Like syger_index_ptr, but a missing map key is added (for m[key] = value). */
 static inline SygerValue *syger_index_slot(SygerValue *container, SygerValue index)
 {
     if (__builtin_expect(!SYGER_ARRAY_INDEX_OK(*container, index), 0)) return syger_place_slow(container, index, SYGER_PLACE_ASSIGN);
@@ -365,20 +306,12 @@ static inline SygerValue *syger_index_slot(SygerValue *container, SygerValue ind
     return &container->as.array->items[index.as.integer];
 }
 
-/* ---- for loops ------------------------------------------------------------- */
-
 long syger_iter_count(const SygerValue *sequence);
 SygerValue syger_iter_item(const SygerValue *sequence, long index);
 long syger_range_argument(SygerValue value);
 void syger_range_check_step(long step);
 
-/* ---- import ---------------------------------------------------------------- */
-
-/* The contents of a data file that was embedded at compile time. */
 SygerValue syger_import_embedded(const char *path, const char *text, long length);
-
-/* ---- builtins ------------------------------------------------------------ */
-/* Value arguments are consumed. SygerValue * arguments are borrowed lvalues. */
 
 SygerValue syger_b_print(SygerValue value);
 SygerValue syger_b_eprint(SygerValue value);

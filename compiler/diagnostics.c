@@ -46,8 +46,6 @@ void diagnostics_pop_frame(void)
     }
 }
 
-/* ---- output helpers ------------------------------------------------------ */
-
 static int use_color(void)
 {
     static int decided = 0;
@@ -81,7 +79,6 @@ static int digits(int number)
     return count;
 }
 
-/* Finds the text of a 1-based line in the source. */
 static const char *find_line(int line, int *length)
 {
     if (source_text == NULL || line <= 0)
@@ -118,7 +115,6 @@ static void print_header(const char *code, const char *message)
 {
     size_t length = strlen(message);
 
-    /* Older messages end in "\n"; drop it so the layout stays tidy. */
     while (length > 0 && (message[length - 1] == '\n' || message[length - 1] == ' ' ||
                           message[length - 1] == '.'))
     {
@@ -173,7 +169,6 @@ static void print_location(int line, int column, int caret_length, const char *h
         fprintf(stderr, "%*s %s= help:%s %s\n", width, "", cyan(), reset(), help);
     }
 
-    /* Innermost call first, at most 10 entries. */
     int shown = 0;
 
     for (int i = frame_count - 1; i >= 0 && shown < 10; i--, shown++)
@@ -192,8 +187,6 @@ static void print_location(int line, int column, int caret_length, const char *h
         fprintf(stderr, "%*s %s= note:%s ... %d more calls\n", width, "", cyan(), reset(), frame_count - shown);
     }
 }
-
-/* ---- public API ---------------------------------------------------------- */
 
 _Noreturn void diagnostics_syntax_error(
     const Token *token,
@@ -288,8 +281,6 @@ _Noreturn void diagnostics_fatal(
 
     exit(1);
 }
-
-/* ---- suggestions --------------------------------------------------------- */
 
 static int edit_distance(const char *a, const char *b)
 {

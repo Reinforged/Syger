@@ -1,4 +1,3 @@
-# Host functions required by the self-hosting compiler.
 arguments = args()
 print(length(arguments))
 print(char_at("Syger", 0))

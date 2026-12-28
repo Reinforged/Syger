@@ -1,5 +1,3 @@
-# Maps, floats, escapes, for loops, string helpers, conversions and import.
-
 print("--- maps ---")
 person = {"name": "jef", "age": 30}
 print(person)

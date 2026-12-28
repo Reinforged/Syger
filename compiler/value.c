@@ -5,15 +5,6 @@
 #include <math.h>
 #include <string.h>
 
-/*
- * Strings and array buffers are reference counted and shared between copies.
- * A hidden header sits directly in front of the character data / element
- * array, so existing code can keep using value.string and
- * value.array.elements as plain pointers. Arrays are copy-on-write: code
- * that mutates an array must call value_array_make_unique (or
- * value_array_reserve) first.
- */
-
 typedef struct {
     long refcount;
     long length;
@@ -34,9 +25,9 @@ struct Map {
     long refcount;
     int count;
     int capacity;
-    MapEntry *entries; /* in insertion order */
-    int *slots;        /* open-addressing index into entries, -1 = empty */
-    int slot_capacity; /* power of two */
+    MapEntry *entries;
+    int *slots;
+    int slot_capacity;
 };
 
 static void out_of_memory(void)
@@ -403,8 +394,6 @@ void value_print(const Value *value)
     value_fprint(stdout, value);
 }
 
-/* ---- floats ---------------------------------------------------------------- */
-
 void value_format_float(double number, char *buffer, size_t size)
 {
     if (isnan(number))
@@ -423,7 +412,6 @@ void value_format_float(double number, char *buffer, size_t size)
 
     if (magnitude == 0 || (magnitude >= 1e-4 && magnitude < 1e16))
     {
-        /* Plain decimal with the fewest digits that read back exactly. */
         for (int decimals = 1; decimals <= 17; decimals++)
         {
             snprintf(buffer, size, "%.*f", decimals, number);
@@ -452,8 +440,6 @@ void value_format_float(double number, char *buffer, size_t size)
         strcat(buffer, ".0");
     }
 }
-
-/* ---- type names and equality ------------------------------------------------ */
 
 const char *value_type_name(ValueType type)
 {
@@ -528,7 +514,6 @@ int value_equal(const Value *left, const Value *right)
                 return 0;
             }
 
-            /* Same keys with equal values, in any order. */
             for (int i = 0; i < left->map->count; i++)
             {
                 Value *other = value_map_find(right, &left->map->entries[i].key);
@@ -545,8 +530,6 @@ int value_equal(const Value *left, const Value *right)
 
     return 0;
 }
-
-/* ---- maps ------------------------------------------------------------------- */
 
 int value_is_map_key(const Value *key)
 {

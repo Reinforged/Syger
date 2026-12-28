@@ -16,7 +16,6 @@ static char *read_file(const char *path) {
         diagnostics_runtime_errorf("E0001", "Check that the file exists and is readable.", "Could not open file: %s", path);
     }
 
-    // Opening a folder can succeed; only reading from it fails.
     if (fgetc(file) == EOF && ferror(file))
     {
         fclose(file);

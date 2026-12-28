@@ -1,11 +1,3 @@
-# Syger's first self-hosted compiler.
-# It parses Syger source and emits C that uses the small Syger native runtime.
-# The bootstrap interpreter is used for stage0; the generated compiler can then
-# compile this same file again for stage1/stage2 bootstrap verification.
-
-# ---- error reporting -------------------------------------------------------
-# Errors use the same format as the interpreter and the native runtime.
-
 fun repeat_text(text, count)
     result = ""
     i = 0
@@ -154,8 +146,6 @@ fun is_number_part(character)
 
 
 fun scan_tokens(source)
-    # state[6] counts open (, [ and {; inside them line breaks and
-    # indentation don't matter.
     state = [source, 0, 1, true, [0], [], 0]
     tokens = state[5]
     while state[1] < length(state[0])
@@ -389,7 +379,6 @@ fun parse_call(name, line)
     consume_token("RIGHT_PAREN", "Expected ')' after function arguments.")
     return ["call", name, arguments, line]
 
-# {key: value, ...}
 fun parse_map_literal()
     keys = []
     values = []
@@ -537,7 +526,6 @@ fun parse_function_after_keyword()
     body = parse_block()
     return ["function", name_token[1], parameters, body]
 
-# Every statement node ends with the line it starts on.
 fun parse_statement()
     line = current_token()[2]
     node = parse_statement_node()
@@ -580,7 +568,6 @@ fun parse_statement_node()
     parse_error("Expected '=' or '(' after identifier.")
     return ["none"]
 
-# import "path" [as name]  is  name = <contents of path>
 fun parse_import_after_keyword()
     if current_type() != "STRING"
         parse_error("Expected a file path in quotes after 'import'.")
@@ -593,7 +580,6 @@ fun parse_import_after_keyword()
         name = default_import_name(path)
     return ["assign", name, ["import", path, path_token[2]]]
 
-# The file name without directory or extension, if it is a valid name.
 fun default_import_name(path)
     start = 0
     i = 0
@@ -620,21 +606,6 @@ fun parse_program()
     while current_type() != "EOF"
         append(statements, parse_statement())
     return ["program", statements]
-
-# ---------------------------------------------------------------------------
-# Code generation
-#
-# Variables are resolved at compile time. Syger is lexically scoped: a
-# function sees its parameters, its own locals and the program's globals.
-# Globals are names assigned directly at the top level of the program; they
-# become C globals. Every other variable becomes a C local. Functions and
-# builtins are called directly. Generated code relies on GNU statement
-# expressions ({ ... }) to fix left-to-right evaluation order.
-#
-# All compiler state lives in global arrays that functions mutate in place
-# (index assignment and array builtins), because assigning a global name
-# inside a function creates a new local instead.
-# ---------------------------------------------------------------------------
 
 fun fresh_name(prefix)
     name_counter[0] = name_counter[0] + 1
@@ -673,8 +644,6 @@ fun c_quote(text)
 
 fun join_codes(codes)
     return join(codes, ", ")
-
-# ---- pre-pass: collect functions and globals ------------------------------
 
 fun collect_functions(statements)
     i = 0
@@ -716,8 +685,6 @@ fun collect_globals(statements)
         i = i + 1
     return none
 
-# ---- scopes ---------------------------------------------------------------
-
 fun push_scope(is_loop)
     append(scope_names, [])
     append(scope_cnames, [])
@@ -743,7 +710,6 @@ fun declare_local(name)
     append(scope_cnames[top], cname)
     return cname
 
-# A C local released like a variable but invisible to Syger code.
 fun declare_hidden(prefix)
     cname = fresh_name(prefix)
     top = length(scope_names) - 1
@@ -798,8 +764,6 @@ fun emit_variable_ptr(name)
         return "syger_global_ptr(&g_" + name + ", " + c_quote(name) + ")"
     return undefined_variable(name)
 
-# Releases for scopes from the top of the stack down to (and including) the
-# scope at index stop.
 fun emit_releases_until(stop, level)
     result = ""
     k = length(scope_cnames) - 1
@@ -820,8 +784,6 @@ fun innermost_loop_scope()
         k = k - 1
     return -1
 
-# ---- expressions ----------------------------------------------------------
-
 fun string_literal(text)
     i = index_of(literal_texts, text)
     if i < 0
@@ -841,8 +803,6 @@ fun all_simple(nodes)
         i = i + 1
     return true
 
-# Evaluates nodes left to right. Returns [prelude, codes]: the prelude
-# declares temporaries, codes holds one C expression per node.
 fun emit_sequenced(nodes, force_temps)
     prelude = ""
     codes = []
@@ -883,8 +843,6 @@ fun lvalue_indexes(node)
     append(result, node[2])
     return result
 
-# Pointer to an lvalue. mutable makes each array along the path unique.
-# Reads base[i]...[k] without copying the containers along the way.
 fun emit_index_read(base, index_codes)
     last = length(index_codes) - 1
     container = emit_place(base, slice(index_codes, 0, last), false)
@@ -950,8 +908,6 @@ fun check_builtin_arity(index, actual)
     compile_error("E3003", error_line[0], name + " expects " + to_string(low) + " to " + to_string(high) + " arguments, got " + to_string(actual), help)
     return none
 
-# C name of a builtin; ones that take a varying number of arguments get the
-# count appended (range2 is range(start, end)).
 fun builtin_c_name(name, count)
     if contains(variadic_builtins, name)
         return "syger_b_" + name + to_string(count)
@@ -1057,8 +1013,6 @@ fun emit_expression(node)
     fail("Compile error: unknown expression node " + kind)
     return ""
 
-# The data file is read and checked now, then baked into the program as
-# text; the program parses it when the import line runs.
 fun emit_import(node)
     path = node[1]
     error_line[0] = node[2]
@@ -1073,8 +1027,6 @@ fun emit_import(node)
         compile_error("E3026", node[2], "invalid data in " + problem, "fix the file; load_error(path) checks a file without stopping the program")
     text = read_file(path)
     return "syger_import_embedded(" + c_quote(path) + ", " + c_quote(text) + ", " + to_string(length(text)) + "L)"
-
-# ---- statements -----------------------------------------------------------
 
 fun variable_exists(name)
     if lookup_local(name) != ""
@@ -1182,9 +1134,6 @@ fun emit_statement_body(node, level)
     fail("Compile error: unsupported statement " + kind)
     return ""
 
-# for name in sequence. The sequence is evaluated once and held in a hidden
-# local, so changing the original inside the loop doesn't affect the loop.
-# for name in range(...) becomes a plain counting loop.
 fun emit_for(node, level)
     prefix = spaces(level)
     line = node[4]
@@ -1239,8 +1188,6 @@ fun emit_statement_list(statements, level)
         result = result + emit_statement(statements[i], level)
         i = i + 1
     return result
-
-# ---- functions and program ------------------------------------------------
 
 fun emit_signature(node)
     parameters = node[2]
@@ -1331,12 +1278,6 @@ fun emit_c(program)
     result = result + "    return 0;" + NL + "}" + NL
     return result
 
-# ---------------------------------------------------------------------------
-# Driver
-# ---------------------------------------------------------------------------
-
-# Runtime character constants. chr() is needed because the current Syger string
-# syntax intentionally does not support escaped quote characters.
 quote_character = chr(34)
 NL = chr(10)
 BS = chr(92)
@@ -1344,7 +1285,6 @@ digit_chars = string_chars("0123456789")
 lowercase_chars = string_chars("abcdefghijklmnopqrstuvwxyz")
 uppercase_chars = string_chars("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
-# Builtins: name, fewest and most arguments (-1: any number), usage.
 builtin_table = [
     ["print", -1, -1, "print(value, ...)"],
     ["eprint", -1, -1, "eprint(value, ...)"],
@@ -1409,7 +1349,6 @@ for entry in builtin_table
 mutator_names = ["append", "pop", "insert", "remove", "clear", "reverse", "sort"]
 variadic_builtins = ["range", "round", "split"]
 
-# Compiler state (mutated in place by the code generator).
 name_counter = [0]
 function_names = []
 function_nodes = []

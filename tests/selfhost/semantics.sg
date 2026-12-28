@@ -1,6 +1,3 @@
-# Semantics that the interpreter and native compiler must agree on.
-# Output is compared byte-for-byte between both by the bootstrap script.
-
 print("--- arrays are values ---")
 a = [1, 2]
 b = a
