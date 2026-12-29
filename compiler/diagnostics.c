@@ -8,24 +8,18 @@
 
 int diagnostics_line = 0;
 
-static const char *source_path = NULL;
-static const char *source_text = NULL;
+const Source *diagnostics_source = NULL;
 
 #define MAX_FRAMES 4096
 
 typedef struct {
     const char *name;
     int call_line;
+    const Source *call_source;
 } Frame;
 
 static Frame frames[MAX_FRAMES];
 static int frame_count = 0;
-
-void diagnostics_set_source(const char *path, const char *source)
-{
-    source_path = path;
-    source_text = source;
-}
 
 void diagnostics_push_frame(const char *function_name, int call_line)
 {
@@ -33,6 +27,7 @@ void diagnostics_push_frame(const char *function_name, int call_line)
     {
         frames[frame_count].name = function_name;
         frames[frame_count].call_line = call_line;
+        frames[frame_count].call_source = diagnostics_source;
     }
 
     frame_count++;
@@ -81,12 +76,12 @@ static int digits(int number)
 
 static const char *find_line(int line, int *length)
 {
-    if (source_text == NULL || line <= 0)
+    if (diagnostics_source == NULL || line <= 0)
     {
         return NULL;
     }
 
-    const char *start = source_text;
+    const char *start = diagnostics_source->text;
 
     for (int current = 1; current < line; current++)
     {
@@ -128,15 +123,15 @@ static void print_location(int line, int column, int caret_length, const char *h
 {
     int width = digits(line > 0 ? line : 1);
 
-    if (source_path != NULL && line > 0)
+    if (diagnostics_source != NULL && line > 0)
     {
         if (column > 0)
         {
-            fprintf(stderr, "%*s%s-->%s %s:%d:%d\n", width, "", blue(), reset(), source_path, line, column);
+            fprintf(stderr, "%*s%s-->%s %s:%d:%d\n", width, "", blue(), reset(), diagnostics_source->path, line, column);
         }
         else
         {
-            fprintf(stderr, "%*s%s-->%s %s:%d\n", width, "", blue(), reset(), source_path, line);
+            fprintf(stderr, "%*s%s-->%s %s:%d\n", width, "", blue(), reset(), diagnostics_source->path, line);
         }
     }
 
@@ -178,8 +173,16 @@ static void print_location(int line, int column, int caret_length, const char *h
             continue;
         }
 
-        fprintf(stderr, "%*s %s= note:%s in function '%s', called from line %d\n",
-                width, "", cyan(), reset(), frames[i].name, frames[i].call_line);
+        fprintf(stderr, "%*s %s= note:%s in function '%s', called from ", width, "", cyan(), reset(), frames[i].name);
+
+        if (frames[i].call_source != diagnostics_source)
+        {
+            fprintf(stderr, "%s:%d\n", frames[i].call_source->path, frames[i].call_line);
+        }
+        else
+        {
+            fprintf(stderr, "line %d\n", frames[i].call_line);
+        }
     }
 
     if (frame_count > shown)
@@ -202,12 +205,12 @@ _Noreturn void diagnostics_syntax_error(
     int length = 1;
     int line = token != NULL ? token->line : diagnostics_line;
 
-    if (token != NULL && token->start != NULL && source_text != NULL &&
-        token->start >= source_text)
+    if (token != NULL && token->start != NULL && diagnostics_source != NULL &&
+        token->start >= diagnostics_source->text)
     {
         const char *line_start = token->start;
 
-        while (line_start > source_text && line_start[-1] != '\n')
+        while (line_start > diagnostics_source->text && line_start[-1] != '\n')
         {
             line_start--;
         }
@@ -229,9 +232,11 @@ _Noreturn void diagnostics_error(
     const char *help
 )
 {
-    if (source_text == NULL)
+    Source unnamed = {"", source};
+
+    if (diagnostics_source == NULL)
     {
-        source_text = source;
+        diagnostics_source = &unnamed;
     }
 
     diagnostics_syntax_error(token, code, message, help);

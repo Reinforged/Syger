@@ -68,8 +68,11 @@ static _Noreturn void report(const char *code, const char *help, const char *mes
     int shown = 0;
     for (int i = syger_depth - 1; i >= 0 && shown < 10; i--, shown++) {
         if (i >= SYGER_MAX_FRAMES) continue;
-        fprintf(stderr, "%*s %s= note:%s in function '%s', called from line %ld\n",
-                width, "", COLOR("\033[1;36m"), COLOR("\033[0m"), syger_frames[i].name, syger_frames[i].call_line);
+        const char *source = syger_frames[i].call_source;
+        int elsewhere = source != NULL && strcmp(source, syger_source_path) != 0;
+        fprintf(stderr, "%*s %s= note:%s in function '%s', called from %s%s%ld\n",
+                width, "", COLOR("\033[1;36m"), COLOR("\033[0m"), syger_frames[i].name,
+                elsewhere ? source : "line ", elsewhere ? ":" : "", syger_frames[i].call_line);
     }
     if (syger_depth > shown) {
         fprintf(stderr, "%*s %s= note:%s ... %d more calls\n", width, "", COLOR("\033[1;36m"), COLOR("\033[0m"), syger_depth - shown);

@@ -171,29 +171,6 @@ static Value data_to_value(const DataNode *node)
     return value_none();
 }
 
-static char script_directory[4096] = "";
-
-void builtins_set_script(const char *path)
-{
-    const char *slash = strrchr(path, '/');
-
-    if (slash == NULL)
-    {
-        script_directory[0] = '\0';
-        return;
-    }
-
-    size_t length = (size_t)(slash - path) + 1;
-
-    if (length >= sizeof(script_directory))
-    {
-        length = sizeof(script_directory) - 1;
-    }
-
-    memcpy(script_directory, path, length);
-    script_directory[length] = '\0';
-}
-
 typedef enum { LOAD_OK, LOAD_MISSING, LOAD_UNREADABLE, LOAD_INVALID } LoadStatus;
 
 static LoadStatus load_file(const char *path, Value *result, char *message, size_t size)
@@ -283,18 +260,7 @@ static Value load_or_fail(const char *path, const char *where_help)
 
 Value builtin_import(const char *path)
 {
-    char full[8192];
-
-    if (path[0] == '/')
-    {
-        snprintf(full, sizeof(full), "%s", path);
-    }
-    else
-    {
-        snprintf(full, sizeof(full), "%s%s", script_directory, path);
-    }
-
-    return load_or_fail(full, "import paths are relative to the .sg file that imports them");
+    return load_or_fail(path, "import paths are relative to the .sg file that imports them");
 }
 
 static int compare_values(const void *a, const void *b)

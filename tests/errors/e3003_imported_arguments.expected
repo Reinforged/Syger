@@ -1,0 +1,6 @@
+error[E3003]: function 'greet' expects 1 argument(s), got 0
+ --> tests/errors/e3003_imported_arguments.sg:2
+  |
+2 | print(helpers.greet())
+  |
+  = help: 'greet' is defined as greet(name)

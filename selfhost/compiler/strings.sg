@@ -1,0 +1,116 @@
+fun string_chars(text)
+    result = []
+    i = 0
+    while i < length(text)
+        append(result, char_at(text, i))
+        i = i + 1
+    return result
+
+quote_character = chr(34)
+NL = chr(10)
+BS = chr(92)
+digit_chars = string_chars("0123456789")
+lowercase_chars = string_chars("abcdefghijklmnopqrstuvwxyz")
+uppercase_chars = string_chars("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+
+fun repeat_text(text, count)
+    result = ""
+    i = 0
+    while i < count
+        result = result + text
+        i = i + 1
+    return result
+
+fun is_digit(character)
+    return contains(digit_chars, character)
+
+fun is_letter(character)
+    return contains(lowercase_chars, character) or contains(uppercase_chars, character)
+
+fun is_identifier_start(character)
+    return is_letter(character) or character == "_"
+
+fun is_identifier_part(character)
+    return is_identifier_start(character) or is_digit(character)
+
+fun spaces(count)
+    result = ""
+    i = 0
+    while i < count
+        result = result + "    "
+        i = i + 1
+    return result
+
+fun c_quote(text)
+    result = quote_character
+    backslash = chr(92)
+    i = 0
+    while i < length(text)
+        character = char_at(text, i)
+        if character == quote_character
+            result = result + backslash + quote_character
+        elif character == backslash
+            result = result + backslash + backslash
+        elif character == NL
+            result = result + backslash + "n"
+        elif character == chr(9)
+            result = result + backslash + "t"
+        elif character == chr(13)
+            result = result + backslash + "r"
+        elif character == "?"
+            result = result + backslash + "?"
+        else
+            result = result + character
+        i = i + 1
+    return result + quote_character
+
+fun join_codes(codes)
+    return join(codes, ", ")
+
+fun edit_distance(a, b)
+    if length(a) > 40 or length(b) > 40
+        return 1000
+    previous = []
+    j = 0
+    while j <= length(b)
+        append(previous, j)
+        j = j + 1
+    i = 1
+    while i <= length(a)
+        current = [i]
+        j = 1
+        while j <= length(b)
+            cost = 1
+            if char_at(a, i - 1) == char_at(b, j - 1)
+                cost = 0
+            best = previous[j - 1] + cost
+            if previous[j] + 1 < best
+                best = previous[j] + 1
+            if current[j - 1] + 1 < best
+                best = current[j - 1] + 1
+            append(current, best)
+            j = j + 1
+        previous = current
+        i = i + 1
+    return previous[length(b)]
+
+fun suggestion(name, candidates, fallback)
+    limit = 3
+    if length(name) <= 3
+        limit = 1
+    elif length(name) <= 6
+        limit = 2
+    best = ""
+    best_distance = limit + 1
+    i = 0
+    while i < length(candidates)
+        candidate = candidates[i]
+        if candidate != name
+            distance = edit_distance(name, candidate)
+            if distance < best_distance
+                best = candidate
+                best_distance = distance
+        i = i + 1
+    if best == ""
+        return fallback
+    return "did you mean '" + best + "'?"

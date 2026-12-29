@@ -1,0 +1,6 @@
+error[E3001]: 'config' is not an imported .sg file
+ --> tests/errors/e3001_not_imported.sg:2:7
+  |
+2 | print(config.name)
+  |       ^^^^^^
+  = help: import the .sg file above this line; to read a map, use name["key"]

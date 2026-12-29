@@ -526,6 +526,9 @@ Token lexer_next(Lexer *lexer)
         case ',':
             return make_token(lexer, TOKEN_COMMA);
 
+        case '.':
+            return make_token(lexer, TOKEN_DOT);
+
         case '"':
             return string_token(lexer);
             

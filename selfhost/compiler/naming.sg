@@ -1,0 +1,38 @@
+import "files.sg"
+import "builtins.sg"
+
+fun display_name(name)
+    return substring(name, index_of(name, ":") + 1, length(name))
+
+fun file_name(index, name)
+    if index == 0
+        return name
+    return to_string(index) + ":" + name
+
+fun own_name(name)
+    return file_name(files.current_file[0], name)
+
+fun call_name(name)
+    if contains(builtins.builtin_names, name)
+        return name
+    return own_name(name)
+
+fun own_display_names(names)
+    result = []
+    for name in names
+        short = display_name(name)
+        if own_name(short) == name
+            append(result, short)
+    return result
+
+fun top_level_names(statements, kind)
+    names = []
+    for node in statements
+        if node[0] == kind
+            append(names, display_name(node[1]))
+    return names
+
+fun c_name(kind, name)
+    if contains(name, ":")
+        return kind + replace(name, ":", "_")
+    return kind + "_" + name

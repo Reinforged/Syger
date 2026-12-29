@@ -1,0 +1,5 @@
+error[E2001]: Import .sg files at the top level, not inside a block
+ --> tests/errors/e2001_import_in_block.sg:2:12
+  |
+2 |     import "data/helpers.sg"
+  |            ^^^^^^^^^^^^^^^^^

@@ -65,6 +65,7 @@ extern const char *syger_source_path;
 typedef struct {
     const char *name;
     long call_line;
+    const char *call_source;
 } SygerFrame;
 
 #define SYGER_MAX_FRAMES 4096
@@ -84,6 +85,19 @@ static inline void syger_leave(void)
 {
     syger_depth--;
     if (syger_depth < SYGER_MAX_FRAMES) syger_line = syger_frames[syger_depth].call_line;
+}
+
+static inline void syger_enter_file(const char *name, const char *path)
+{
+    if (syger_depth < SYGER_MAX_FRAMES) syger_frames[syger_depth].call_source = syger_source_path;
+    syger_enter(name);
+    syger_source_path = path;
+}
+
+static inline void syger_leave_file(void)
+{
+    syger_leave();
+    if (syger_depth < SYGER_MAX_FRAMES) syger_source_path = syger_frames[syger_depth].call_source;
 }
 
 _Noreturn void syger_error(const char *code, const char *help, const char *format, ...);

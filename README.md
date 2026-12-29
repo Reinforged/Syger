@@ -34,6 +34,24 @@ Arguments after the file name are available to the program through `args()`.
 
 `sygerc` runs `selfhost/compiler.sg` to turn the program into C, then compiles that with Clang. Set `SYGER_KEEP_C=1` to keep the generated C. Compiled programs are faster than the interpreter, most noticeably in code that calls a lot of functions.
 
+## Splitting a program into files
+
+Import another `.sg` file to use its functions and variables:
+
+```syger
+import "lib/shapes.sg"             # the name comes from the file name
+import "lib/text.sg" as text       # or pick your own
+
+print(shapes.area(3, 4))
+print(text.SEPARATOR)
+```
+
+- Paths are relative to the `.sg` file doing the import, and imports go at the top level, before the lines that use them.
+- Everything defined at the top level of a file can be used from outside. Names never clash between files.
+- A file runs once, at its first import, however many files import it. Two files can't import each other. Use the same kind of path everywhere: an absolute and a relative path to one file count as two files.
+- You can change what is inside an imported array or map (`append(shapes.history, 4)`), but not reassign the name.
+- `sygerc` compiles all the files into one executable.
+
 ## Importing data
 
 ```syger
@@ -42,7 +60,7 @@ import "people.csv" as people      # an array of maps, one per row, keyed by the
 import "scores.tsv" as scores      # same, tab-separated
 import ".env" as env               # a map of strings
 import "constants.py" as py        # a map of the top-level NAME = literal constants
-import "notes.txt"                 # anything else: the text; named notes from the file name
+import "notes.txt"                 # other files: the text; named notes from the file name
 ```
 
 - Paths are relative to the `.sg` file doing the import.
@@ -69,6 +87,7 @@ Smaller checks while you work:
 ./Syger examples/hello.sg                    # language tour, ends with ALL TESTS COMPLETE
 ./Syger tests/selfhost/semantics.sg | diff tests/selfhost/semantics.expected.txt -
 ./Syger tests/selfhost/features.sg | diff tests/selfhost/features.expected.txt -
+./Syger tests/selfhost/modules.sg | diff tests/selfhost/modules.expected.txt -
 tests/run-error-tests.sh ./Syger build/selfhost/SygerCompiler-stage1
 ```
 
@@ -118,9 +137,10 @@ All codes are explained in [docs/ERRORS.md](docs/ERRORS.md).
 ```
 compiler/   interpreter in C (lexer, parser, interpreter, values, builtins,
             diagnostics) and data.c, the file-format parsers used by import
-selfhost/   compiler written in Syger, plus the C runtime compiled programs use
+selfhost/   compiler written in Syger (compiler.sg and the files it imports
+            from compiler/), plus the C runtime compiled programs use
 scripts/    sygerc and the bootstrap test
-tests/      semantics and feature tests, error tests
+tests/      semantics, feature and import tests, error tests
 docs/       error reference, self-hosting notes
 examples/   hello.sg (a tour of the language), import_demo.sg
 ```

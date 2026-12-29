@@ -1,0 +1,6 @@
+error[E3001]: variable 'helpers' is not defined
+ --> tests/errors/e3001_import_as_value.sg:2
+  |
+2 | print(helpers)
+  |
+  = help: this is an imported file; use a name from it, e.g. file.name

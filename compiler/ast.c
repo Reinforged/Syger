@@ -97,6 +97,12 @@ char *ast_intern(const char *name)
     return intern_table.slots[slot];
 }
 
+const char *ast_display_name(const char *name)
+{
+    const char *separator = strchr(name, ':');
+    return separator != NULL ? separator + 1 : name;
+}
+
 int ast_current_line = 0;
 
 static AstNode *ast_alloc_node(void)
@@ -153,6 +159,14 @@ AstNode *ast_create_import(const char *path)
 {
     AstNode *node = ast_new(AST_IMPORT);
     node->import.path = copy_string(path);
+    return node;
+}
+
+AstNode *ast_create_module(AstNode *program, const Source *source)
+{
+    AstNode *node = ast_new(AST_MODULE);
+    node->module.program = program;
+    node->module.source = source;
     return node;
 }
 
@@ -702,6 +716,11 @@ void ast_print(AstNode *node, int indent) {
             printf("Import(%s)\n", node->import.path);
             break;
 
+        case AST_MODULE:
+            printf("Module(%s)\n", node->module.source->path);
+            ast_print(node->module.program, indent + 1);
+            break;
+
         case AST_ARRAY:
             printf("ArrayLiteral\n");
 
@@ -885,6 +904,10 @@ void ast_free(AstNode *node)
 
         case AST_IMPORT:
             free(node->import.path);
+            break;
+
+        case AST_MODULE:
+            ast_free(node->module.program);
             break;
 
         case AST_INDEX:

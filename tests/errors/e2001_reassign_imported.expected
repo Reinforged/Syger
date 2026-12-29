@@ -1,0 +1,5 @@
+error[E2001]: Names in an imported file can't be reassigned from outside it
+ --> tests/errors/e2001_reassign_imported.sg:2:15
+  |
+2 | helpers.items = []
+  |               ^

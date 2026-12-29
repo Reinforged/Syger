@@ -46,7 +46,8 @@ typedef enum {
     TOKEN_FOR,
     TOKEN_IN,
     TOKEN_IMPORT,
-    TOKEN_AS
+    TOKEN_AS,
+    TOKEN_DOT
 } TokenType;
 
 typedef struct {

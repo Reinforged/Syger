@@ -1,0 +1,6 @@
+error[E3028]: 'tests/errors/data/cycle_a.sg' is already being imported
+ --> tests/errors/data/cycle_b.sg:1:8
+  |
+1 | import "cycle_a.sg"
+  |        ^^^^^^^^^^^^
+  = help: files can't import each other; move the code they share into a third file

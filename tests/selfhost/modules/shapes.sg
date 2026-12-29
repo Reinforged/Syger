@@ -1,0 +1,29 @@
+import "deep/units.sg" as units
+import "../data/config.json" as config
+
+print("shapes loaded")
+LIMIT = 3
+total = 100
+history = []
+
+fun area(width, height)
+    total = width * height
+    append(history, total)
+    return units.label(total)
+
+fun first(value)
+    return "own first " + to_string(value)
+
+fun countdown(n)
+    if n == 0
+        return "done"
+    return countdown(n - 1)
+
+fun config_name()
+    return config["name"]
+
+fun squares(count)
+    result = []
+    for total in range(count)
+        append(result, total * total)
+    return result

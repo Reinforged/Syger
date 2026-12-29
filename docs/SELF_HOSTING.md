@@ -4,6 +4,22 @@ Syger now has a first self-hosted compiler pipeline. `selfhost/compiler.sg` is
 written in Syger. It tokenizes and parses a `.sg` program and emits C that
 implements the program directly using `selfhost/native_runtime.c`.
 
+`compiler.sg` is a short driver. The compiler itself is split into files in
+`selfhost/compiler/`, each importing only files listed above it:
+
+| File | What it does |
+| --- | --- |
+| `strings.sg` | character checks, quoting, name suggestions |
+| `files.sg` | loaded source files, import paths, compile errors |
+| `builtins.sg` | table of built-in functions |
+| `naming.sg` | private prefixes for names in imported files |
+| `lexer.sg` | text to tokens |
+| `parser.sg` | tokens to a syntax tree, loading imports |
+| `scopes.sg` | functions, globals and local variables |
+| `expressions.sg` | C code for expressions |
+| `statements.sg` | C code for statements |
+| `program.sg` | C code for functions and the whole program |
+
 The existing C executable remains the **stage0 bootstrap interpreter**. It is
 needed to execute the Syger-written compiler for the first time. The resulting
 native compiler is stage1; it compiles `selfhost/compiler.sg` again to produce
@@ -68,3 +84,9 @@ work in the interpreter before the compiler can use it.
 `import` is compiled by reading and checking the data file at compile time
 and embedding its text in the generated C; the program parses it with the same
 parsers as the interpreter (`compiler/data.c`, included by the runtime).
+
+Importing a `.sg` file compiles it into the same C file. While parsing, the
+compiler and the interpreter both give every name in an imported file a private
+prefix (`2:area`, shown as `area` in errors), so files can't clash and the rest
+of the compiler treats the program as one. The imported file's top-level code is
+placed where it is first imported.

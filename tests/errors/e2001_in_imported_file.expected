@@ -1,0 +1,5 @@
+error[E2001]: Expected parameter name
+ --> tests/errors/data/broken.sg:1:12
+  |
+1 | fun broken(
+  |            ^

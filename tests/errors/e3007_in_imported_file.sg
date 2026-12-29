@@ -1,0 +1,6 @@
+import "data/helpers.sg" as h
+
+fun show()
+    print(h.third())
+
+show()

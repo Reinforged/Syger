@@ -1,0 +1,6 @@
+error[E3027]: 'helpers' has no function 'greett'
+ --> tests/errors/e3027_unknown_import_name.sg:2:15
+  |
+2 | print(helpers.greett("jef"))
+  |               ^^^^^^
+  = help: did you mean 'greet'?

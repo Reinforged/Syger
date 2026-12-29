@@ -1,0 +1,230 @@
+import "strings.sg"
+import "files.sg"
+
+fun keyword_type(word)
+    if word == "if"
+        return "IF"
+    elif word == "else"
+        return "ELSE"
+    elif word == "elif"
+        return "ELIF"
+    elif word == "while"
+        return "WHILE"
+    elif word == "fun" or word == "def" or word == "function"
+        return "FUNCTION"
+    elif word == "return"
+        return "RETURN"
+    elif word == "break"
+        return "BREAK"
+    elif word == "continue"
+        return "CONTINUE"
+    elif word == "true"
+        return "TRUE"
+    elif word == "false"
+        return "FALSE"
+    elif word == "none"
+        return "NONE"
+    elif word == "and"
+        return "AND"
+    elif word == "or"
+        return "OR"
+    elif word == "not"
+        return "NOT"
+    elif word == "for"
+        return "FOR"
+    elif word == "in"
+        return "IN"
+    elif word == "import"
+        return "IMPORT"
+    elif word == "as"
+        return "AS"
+    return "IDENTIFIER"
+
+fun is_number_part(character)
+    return strings.is_digit(character) or character == "_"
+
+fun scan_tokens(source)
+    state = [source, 0, 1, true, [0], [], 0]
+    tokens = state[5]
+    while state[1] < length(state[0])
+        if state[3]
+            indentation = 0
+            while char_at(state[0], state[1]) == " " or char_at(state[0], state[1]) == chr(9)
+                if char_at(state[0], state[1]) == " "
+                    indentation = indentation + 1
+                else
+                    indentation = indentation + 4
+                state[1] = state[1] + 1
+            character = char_at(state[0], state[1])
+            if character == chr(10)
+                state[1] = state[1] + 1
+                state[2] = state[2] + 1
+                continue
+            if character == "#"
+                while state[1] < length(state[0]) and char_at(state[0], state[1]) != chr(10)
+                    state[1] = state[1] + 1
+                if char_at(state[0], state[1]) == chr(10)
+                    state[1] = state[1] + 1
+                    state[2] = state[2] + 1
+                continue
+            current_indent = state[4][length(state[4]) - 1]
+            if indentation > current_indent
+                append(state[4], indentation)
+                append(tokens, ["INDENT", "", state[2]])
+            elif indentation < current_indent
+                while length(state[4]) > 1 and indentation < current_indent
+                    pop(state[4])
+                    append(tokens, ["DEDENT", "", state[2]])
+                    current_indent = state[4][length(state[4]) - 1]
+                if indentation != current_indent
+                    files.compile_error("E1002", state[2], "inconsistent indentation", "use the same number of spaces as the block this line belongs to")
+            state[3] = false
+
+        character = char_at(state[0], state[1])
+        if character == " " or character == chr(9) or character == chr(13)
+            state[1] = state[1] + 1
+            continue
+        if character == chr(10)
+            state[1] = state[1] + 1
+            state[2] = state[2] + 1
+            if state[6] == 0
+                state[3] = true
+            continue
+        if character == "#"
+            while state[1] < length(state[0]) and char_at(state[0], state[1]) != chr(10)
+                state[1] = state[1] + 1
+            continue
+
+        start_position = state[1]
+        start_line = state[2]
+        if character == strings.quote_character
+            state[1] = state[1] + 1
+            string_value = ""
+            while state[1] < length(state[0]) and char_at(state[0], state[1]) != strings.quote_character and char_at(state[0], state[1]) != chr(10)
+                piece = char_at(state[0], state[1])
+                if piece == strings.BS
+                    escape = char_at(state[0], state[1] + 1)
+                    if escape == "n"
+                        piece = chr(10)
+                    elif escape == "t"
+                        piece = chr(9)
+                    elif escape == "r"
+                        piece = chr(13)
+                    elif escape == strings.quote_character or escape == strings.BS
+                        piece = escape
+                    else
+                        files.compile_error("E1006", start_line, "unknown escape sequence in string", "supported escapes are " + strings.BS + "n " + strings.BS + "t " + strings.BS + "r " + strings.BS + strings.quote_character + " and " + strings.BS + strings.BS + " (a backslash)")
+                    state[1] = state[1] + 1
+                string_value = string_value + piece
+                state[1] = state[1] + 1
+            if char_at(state[0], state[1]) != strings.quote_character
+                files.compile_error("E1003", start_line, "unterminated string", "close the string with a matching " + strings.quote_character)
+            state[1] = state[1] + 1
+            append(tokens, ["STRING", string_value, start_line])
+            continue
+
+        if strings.is_digit(character)
+            kind = "NUMBER"
+            while is_number_part(char_at(state[0], state[1]))
+                state[1] = state[1] + 1
+            if char_at(state[0], state[1]) == "." and strings.is_digit(char_at(state[0], state[1] + 1))
+                kind = "FLOAT"
+                state[1] = state[1] + 1
+                while is_number_part(char_at(state[0], state[1]))
+                    state[1] = state[1] + 1
+            if char_at(state[0], state[1]) == "e" or char_at(state[0], state[1]) == "E"
+                after = state[1] + 1
+                if char_at(state[0], after) == "+" or char_at(state[0], after) == "-"
+                    after = after + 1
+                if strings.is_digit(char_at(state[0], after))
+                    kind = "FLOAT"
+                    state[1] = after
+                    while strings.is_digit(char_at(state[0], state[1]))
+                        state[1] = state[1] + 1
+            if strings.is_letter(char_at(state[0], state[1]))
+                files.compile_error("E1007", start_line, "invalid number", "numbers look like 42, 3.14 or 1.5e3; names can't start with a digit")
+            append(tokens, [kind, replace(substring(state[0], start_position, state[1]), "_", ""), start_line])
+            continue
+
+        if strings.is_identifier_start(character)
+            while strings.is_identifier_part(char_at(state[0], state[1]))
+                state[1] = state[1] + 1
+            identifier = substring(state[0], start_position, state[1])
+            append(tokens, [keyword_type(identifier), identifier, start_line])
+            continue
+
+        next_character = char_at(state[0], state[1] + 1)
+        if character == "="
+            if next_character == "="
+                append(tokens, ["EQUAL_EQUAL", "==", start_line])
+                state[1] = state[1] + 2
+            else
+                append(tokens, ["EQUAL", "=", start_line])
+                state[1] = state[1] + 1
+            continue
+        if character == "!"
+            if next_character == "="
+                append(tokens, ["BANG_EQUAL", "!=", start_line])
+                state[1] = state[1] + 2
+                continue
+            files.compile_error("E1004", start_line, "unexpected character '!'", "use 'not' to negate a boolean, or '!=' to compare")
+        if character == "<"
+            if next_character == "="
+                append(tokens, ["LESS_EQUAL", "<=", start_line])
+                state[1] = state[1] + 2
+            else
+                append(tokens, ["LESS", "<", start_line])
+                state[1] = state[1] + 1
+            continue
+        if character == ">"
+            if next_character == "="
+                append(tokens, ["GREATER_EQUAL", ">=", start_line])
+                state[1] = state[1] + 2
+            else
+                append(tokens, ["GREATER", ">", start_line])
+                state[1] = state[1] + 1
+            continue
+
+        if character == "("
+            state[6] = state[6] + 1
+            append(tokens, ["LEFT_PAREN", character, start_line])
+        elif character == ")"
+            state[6] = max([state[6] - 1, 0])
+            append(tokens, ["RIGHT_PAREN", character, start_line])
+        elif character == "{"
+            state[6] = state[6] + 1
+            append(tokens, ["LEFT_BRACE", character, start_line])
+        elif character == "}"
+            state[6] = max([state[6] - 1, 0])
+            append(tokens, ["RIGHT_BRACE", character, start_line])
+        elif character == ":"
+            append(tokens, ["COLON", character, start_line])
+        elif character == "."
+            append(tokens, ["DOT", character, start_line])
+        elif character == ","
+            append(tokens, ["COMMA", character, start_line])
+        elif character == "+"
+            append(tokens, ["PLUS", character, start_line])
+        elif character == "-"
+            append(tokens, ["MINUS", character, start_line])
+        elif character == "*"
+            append(tokens, ["STAR", character, start_line])
+        elif character == "/"
+            append(tokens, ["SLASH", character, start_line])
+        elif character == "%"
+            append(tokens, ["PERCENT", character, start_line])
+        elif character == "["
+            state[6] = state[6] + 1
+            append(tokens, ["LEFT_BRACKET", character, start_line])
+        elif character == "]"
+            state[6] = max([state[6] - 1, 0])
+            append(tokens, ["RIGHT_BRACKET", character, start_line])
+        else
+            files.compile_error("E1005", start_line, "unexpected character '" + character + "'", "")
+        state[1] = state[1] + 1
+
+    while length(state[4]) > 1
+        pop(state[4])
+        append(tokens, ["DEDENT", "", state[2]])
+    append(tokens, ["EOF", "", state[2]])
+    return tokens

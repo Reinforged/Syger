@@ -11,8 +11,6 @@ const char *builtin_usage_text(const char *name);
 
 Value builtin_call(const char *name, Value *args, int count);
 
-void builtins_set_script(const char *path);
-
 Value builtin_import(const char *path);
 
 void builtin_sort(Value *array);

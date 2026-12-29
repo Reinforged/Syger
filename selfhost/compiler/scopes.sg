@@ -1,0 +1,130 @@
+import "files.sg"
+import "naming.sg"
+
+name_counter = [0]
+function_names = []
+function_nodes = []
+function_files = []
+global_names = []
+scope_names = []
+scope_cnames = []
+scope_is_loop = []
+
+fun fresh_name(prefix)
+    name_counter[0] = name_counter[0] + 1
+    return prefix + to_string(name_counter[0])
+
+fun collect_functions(statements)
+    i = 0
+    while i < length(statements)
+        node = statements[i]
+        kind = node[0]
+        if kind == "function"
+            if contains(function_names, node[1])
+                files.compile_error("E3006", node[4], "function '" + naming.display_name(node[1]) + "' is defined more than once", "rename one of the functions")
+            append(function_names, node[1])
+            append(function_nodes, node)
+            append(function_files, files.current_file[0])
+            collect_functions(node[3][1])
+        elif kind == "if"
+            collect_if_functions(node)
+        elif kind == "while"
+            collect_functions(node[2][1])
+        elif kind == "for"
+            collect_functions(node[3][1])
+        elif kind == "module"
+            importer = files.current_file[0]
+            files.current_file[0] = node[2]
+            collect_functions(node[1])
+            files.current_file[0] = importer
+        i = i + 1
+    return none
+
+fun collect_if_functions(node)
+    collect_functions(node[2][1])
+    other = node[3]
+    if type_of(other) != "none"
+        if other[0] == "block"
+            collect_functions(other[1])
+        else
+            collect_if_functions(other)
+    return none
+
+fun collect_globals(statements)
+    i = 0
+    while i < length(statements)
+        node = statements[i]
+        if node[0] == "assign"
+            if not contains(global_names, node[1])
+                append(global_names, node[1])
+        elif node[0] == "module"
+            collect_globals(node[1])
+        i = i + 1
+    return none
+
+fun push_scope(is_loop)
+    append(scope_names, [])
+    append(scope_cnames, [])
+    append(scope_is_loop, is_loop)
+    return none
+
+fun pop_scope()
+    pop(scope_names)
+    pop(scope_cnames)
+    pop(scope_is_loop)
+    return none
+
+fun reset_scopes()
+    clear(scope_names)
+    clear(scope_cnames)
+    clear(scope_is_loop)
+    return none
+
+fun declare_local(name)
+    cname = fresh_name(naming.c_name("l", name) + "_")
+    top = length(scope_names) - 1
+    append(scope_names[top], name)
+    append(scope_cnames[top], cname)
+    return cname
+
+fun declare_hidden(prefix)
+    cname = fresh_name(prefix)
+    top = length(scope_names) - 1
+    append(scope_names[top], " " + cname)
+    append(scope_cnames[top], cname)
+    return cname
+
+fun lookup_local(name)
+    k = length(scope_names) - 1
+    while k >= 0
+        i = index_of(scope_names[k], name)
+        if i >= 0
+            return scope_cnames[k][i]
+        k = k - 1
+    return ""
+
+fun is_global(name)
+    return contains(global_names, name)
+
+fun visible_names()
+    names = []
+    k = 0
+    while k < length(scope_names)
+        i = 0
+        while i < length(scope_names[k])
+            append(names, scope_names[k][i])
+            i = i + 1
+        k = k + 1
+    i = 0
+    while i < length(global_names)
+        append(names, global_names[i])
+        i = i + 1
+    return names
+
+fun innermost_loop_scope()
+    k = length(scope_is_loop) - 1
+    while k >= 0
+        if scope_is_loop[k]
+            return k
+        k = k - 1
+    return -1

@@ -3,7 +3,12 @@
 
 #include "lexer.h"
 
-void diagnostics_set_source(const char *path, const char *source);
+typedef struct {
+    const char *path;
+    const char *text;
+} Source;
+
+extern const Source *diagnostics_source;
 
 extern int diagnostics_line;
 

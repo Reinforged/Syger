@@ -1,0 +1,23 @@
+start
+units loaded
+shapes loaded
+main area 6 cm2
+20 cm2
+1
+main cm2
+100
+4
+[6, 20]
+26
+[2]
+[60, 20, 7]
+3
+own first 1
+5
+done
+Syger
+9
+true
+3
+[60, 20, 7, 1]
+3

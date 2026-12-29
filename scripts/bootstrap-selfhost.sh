@@ -65,6 +65,10 @@ cmp "$BUILD/smoke.interpreter.out" "$BUILD/smoke.wrapper.out"
 "$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/features.stage1.c" selfhost/native_runtime.c -o "$BUILD/features.stage1" -lm
 "$BUILD/Syger-stage0" tests/selfhost/features.sg | cmp tests/selfhost/features.expected.txt -
 "$BUILD/features.stage1" | cmp tests/selfhost/features.expected.txt -
+"$BUILD/SygerCompiler-stage1" tests/selfhost/modules.sg "$BUILD/modules.stage1.c" > /dev/null
+"$CC" "${RTFLAGS[@]}" -I selfhost "$BUILD/modules.stage1.c" selfhost/native_runtime.c -o "$BUILD/modules.stage1" -lm
+"$BUILD/Syger-stage0" tests/selfhost/modules.sg | cmp tests/selfhost/modules.expected.txt -
+"$BUILD/modules.stage1" | cmp tests/selfhost/modules.expected.txt -
 
 CC="$CC" tests/run-error-tests.sh "$BUILD/Syger-stage0" "$BUILD/SygerCompiler-stage1"
 

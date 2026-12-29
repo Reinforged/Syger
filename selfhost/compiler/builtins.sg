@@ -1,0 +1,68 @@
+builtin_table = [
+    ["print", -1, -1, "print(value, ...)"],
+    ["eprint", -1, -1, "eprint(value, ...)"],
+    ["exit", 1, 1, "exit(code)"],
+    ["type_of", 1, 1, "type_of(value)"],
+    ["fail", 1, 1, "fail(message)"],
+    ["args", 0, 0, "args()"],
+    ["read_file", 1, 1, "read_file(path)"],
+    ["write_file", 2, 2, "write_file(path, text)"],
+    ["char_at", 2, 2, "char_at(text, index)"],
+    ["substring", 3, 3, "substring(text, start, end)"],
+    ["chr", 1, 1, "chr(code)"],
+    ["to_string", 1, 1, "to_string(value)"],
+    ["length", 1, 1, "length(text_array_or_map)"],
+    ["token_at", 2, 2, "token_at(array, index)"],
+    ["contains", 2, 2, "contains(array_map_or_text, value)"],
+    ["index_of", 2, 2, "index_of(array_or_text, value)"],
+    ["slice", 3, 3, "slice(array, start, end)"],
+    ["join", 2, 2, "join(array, separator)"],
+    ["sum", 1, 1, "sum(array)"],
+    ["min", 1, 1, "min(array)"],
+    ["max", 1, 1, "max(array)"],
+    ["first", 1, 1, "first(array)"],
+    ["last", 1, 1, "last(array)"],
+    ["append", 2, 2, "append(array, value)"],
+    ["pop", 1, 1, "pop(array)"],
+    ["insert", 3, 3, "insert(array, index, value)"],
+    ["remove", 2, 2, "remove(array_or_map, index_or_key)"],
+    ["clear", 1, 1, "clear(array)"],
+    ["reverse", 1, 1, "reverse(array)"],
+    ["sort", 1, 1, "sort(array)"],
+    ["keys", 1, 1, "keys(map)"],
+    ["values", 1, 1, "values(map)"],
+    ["get", 3, 3, "get(map_or_array, key, default)"],
+    ["range", 1, 3, "range(end), range(start, end) or range(start, end, step)"],
+    ["to_int", 1, 1, "to_int(value)"],
+    ["to_float", 1, 1, "to_float(value)"],
+    ["round", 1, 2, "round(number) or round(number, digits)"],
+    ["floor", 1, 1, "floor(number)"],
+    ["ceil", 1, 1, "ceil(number)"],
+    ["abs", 1, 1, "abs(number)"],
+    ["sqrt", 1, 1, "sqrt(number)"],
+    ["split", 1, 2, "split(text) or split(text, separator)"],
+    ["trim", 1, 1, "trim(text)"],
+    ["upper", 1, 1, "upper(text)"],
+    ["lower", 1, 1, "lower(text)"],
+    ["replace", 3, 3, "replace(text, old, new)"],
+    ["starts_with", 2, 2, "starts_with(text, prefix)"],
+    ["ends_with", 2, 2, "ends_with(text, suffix)"],
+    ["load", 1, 1, "load(path)"],
+    ["load_error", 1, 1, "load_error(path)"],
+]
+builtin_names = []
+builtin_min_arguments = []
+builtin_max_arguments = []
+builtin_usages = []
+for entry in builtin_table
+    append(builtin_names, entry[0])
+    append(builtin_min_arguments, entry[1])
+    append(builtin_max_arguments, entry[2])
+    append(builtin_usages, entry[3])
+mutator_names = ["append", "pop", "insert", "remove", "clear", "reverse", "sort"]
+variadic_builtins = ["range", "round", "split"]
+
+fun builtin_c_name(name, count)
+    if contains(variadic_builtins, name)
+        return "syger_b_" + name + to_string(count)
+    return "syger_b_" + name

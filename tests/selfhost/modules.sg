@@ -1,0 +1,39 @@
+print("start")
+import "modules/shapes.sg"
+import "./modules/../modules/deep/units.sg" as u
+total = 1
+suffix = "main"
+
+fun area(width, height)
+    return "main area " + shapes.area(width, height)
+
+print(area(2, 3))
+print(shapes.area(4, 5))
+print(total)
+print(suffix + " " + u.suffix)
+print(shapes.total)
+print(shapes.LIMIT + 1)
+print(shapes.history)
+print(shapes.history[0] + shapes.history[1])
+print(u.calls)
+
+append(shapes.history, 7)
+shapes.history[0] = 60
+print(shapes.history)
+copy = shapes.history
+append(copy, 8)
+print(length(shapes.history))
+
+print(shapes.first(1))
+print(first([5, 6]))
+print(shapes.countdown(50))
+print(shapes.config_name())
+print(shapes.squares(4)[3])
+print(length(shapes.config["name"]) > 0)
+shapes.area(1, 1)
+print(u.calls[0])
+
+import "modules/shapes.sg" as again
+print(again.history)
+if true
+    print(again.LIMIT)

@@ -2,6 +2,7 @@
 #include "value.h"
 #include "diagnostics.h"
 #include "builtins.h"
+#include "parser.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +20,7 @@ typedef struct {
     char **parameters;
     int parameter_count;
     AstNode *body;
+    const Source *source;
 } Function;
 
 typedef struct {
@@ -245,7 +247,7 @@ static void define_function(
 
     if (function != NULL && function->body != body)
     {
-        diagnostics_runtime_errorf("E3006", "rename one of the functions", "function '%s' is defined more than once", name);
+        diagnostics_runtime_errorf("E3006", "rename one of the functions", "function '%s' is defined more than once", ast_display_name(name));
     }
 
     if (function != NULL)
@@ -274,6 +276,7 @@ static void define_function(
     new_function->parameters = parameters;
     new_function->parameter_count = parameter_count;
     new_function->body = body;
+    new_function->source = diagnostics_source;
     environment->function_count++;
 }
 
@@ -425,11 +428,22 @@ static const char *suggestion_help(
     return help_buffer;
 }
 
+static int same_file(const char *a, const char *b)
+{
+    size_t length = (size_t)(ast_display_name(a) - a);
+    return length == (size_t)(ast_display_name(b) - b) && strncmp(a, b, length) == 0;
+}
+
 static const char *undefined_variable_help(
     Environment *environment,
     const char *name
 )
 {
+    if (parser_is_import_name(diagnostics_source, ast_display_name(name)))
+    {
+        return "this is an imported file; use a name from it, e.g. file.name";
+    }
+
     const char *candidates[MAX_SUGGESTION_CANDIDATES];
     int count = 0;
 
@@ -439,12 +453,15 @@ static const char *undefined_variable_help(
     {
         for (int i = 0; i < current->count && count < MAX_SUGGESTION_CANDIDATES; i++)
         {
-            candidates[count++] = current->variables[i].name;
+            if (same_file(current->variables[i].name, name))
+            {
+                candidates[count++] = ast_display_name(current->variables[i].name);
+            }
         }
     }
 
     return suggestion_help(
-        name,
+        ast_display_name(name),
         candidates,
         count,
         "assign a value to it first, e.g. name = 0"
@@ -465,7 +482,10 @@ static const char *undefined_function_help(
     {
         for (int i = 0; i < current->function_count && count < MAX_SUGGESTION_CANDIDATES; i++)
         {
-            candidates[count++] = current->functions[i].name;
+            if (same_file(current->functions[i].name, name))
+            {
+                candidates[count++] = ast_display_name(current->functions[i].name);
+            }
         }
     }
 
@@ -478,7 +498,7 @@ static const char *undefined_function_help(
     }
 
     return suggestion_help(
-        name,
+        ast_display_name(name),
         candidates,
         count,
         "define it with: fun name(parameters)"
@@ -487,11 +507,11 @@ static const char *undefined_function_help(
 
 static const char *function_signature_help(const Function *function)
 {
-    size_t used = (size_t)snprintf(help_buffer, sizeof(help_buffer), "'%s' is defined as %s(", function->name, function->name);
+    size_t used = (size_t)snprintf(help_buffer, sizeof(help_buffer), "'%s' is defined as %s(", ast_display_name(function->name), ast_display_name(function->name));
 
     for (int i = 0; i < function->parameter_count && used < sizeof(help_buffer); i++)
     {
-        used += (size_t)snprintf(help_buffer + used, sizeof(help_buffer) - used, "%s%s", i ? ", " : "", function->parameters[i]);
+        used += (size_t)snprintf(help_buffer + used, sizeof(help_buffer) - used, "%s%s", i ? ", " : "", ast_display_name(function->parameters[i]));
     }
 
     if (used < sizeof(help_buffer))
@@ -614,7 +634,7 @@ static Value *resolve_array_element(
 
         if (variable == NULL)
         {
-            diagnostics_runtime_errorf("E3001", undefined_variable_help(environment, node->variable_reference.name), "variable '%s' is not defined", node->variable_reference.name);
+            diagnostics_runtime_errorf("E3001", undefined_variable_help(environment, node->variable_reference.name), "variable '%s' is not defined", ast_display_name(node->variable_reference.name));
         }
 
         return &variable->value;
@@ -1394,6 +1414,11 @@ static int classify_call(const char *name)
     return CALL_USER_FUNCTION;
 }
 
+int interpreter_is_builtin(const char *name)
+{
+    return classify_call(name) != CALL_USER_FUNCTION;
+}
+
 static int is_runtime_builtin(const char *name)
 {
     return strcmp(name, "args") == 0 ||
@@ -1750,7 +1775,7 @@ static Value evaluate_general(
 
         if (variable == NULL)
         {
-            diagnostics_runtime_errorf("E3001", undefined_variable_help(environment, node->variable_reference.name), "variable '%s' is not defined", node->variable_reference.name);
+            diagnostics_runtime_errorf("E3001", undefined_variable_help(environment, node->variable_reference.name), "variable '%s' is not defined", ast_display_name(node->variable_reference.name));
         }
 
         return value_copy(&variable->value);
@@ -1839,12 +1864,12 @@ static Value evaluate_general(
 
         if (function == NULL)
         {
-            diagnostics_runtime_errorf("E3002", undefined_function_help(environment, node->call.name), "function '%s' is not defined", node->call.name);
+            diagnostics_runtime_errorf("E3002", undefined_function_help(environment, node->call.name), "function '%s' is not defined", ast_display_name(node->call.name));
         }
 
         if (function->parameter_count != node->call.argument_count)
         {
-            diagnostics_runtime_errorf("E3003", function_signature_help(function), "function '%s' expects %d argument(s), got %d", node->call.name, function->parameter_count, node->call.argument_count);
+            diagnostics_runtime_errorf("E3003", function_signature_help(function), "function '%s' expects %d argument(s), got %d", ast_display_name(node->call.name), function->parameter_count, node->call.argument_count);
         }
 
         Environment *function_environment =
@@ -1865,7 +1890,9 @@ static Value evaluate_general(
         }
 
         int call_line = diagnostics_line;
-        diagnostics_push_frame(function->name, call_line);
+        const Source *call_source = diagnostics_source;
+        diagnostics_push_frame(ast_display_name(function->name), call_line);
+        diagnostics_source = function->source;
 
         ExecutionResult function_result = execute(
             function->body,
@@ -1874,6 +1901,7 @@ static Value evaluate_general(
 
         diagnostics_pop_frame();
         diagnostics_line = call_line;
+        diagnostics_source = call_source;
 
         environment_free(function_environment);
 
@@ -2088,6 +2116,19 @@ static ExecutionResult execute_for(AstNode *node, Environment *environment)
     return result;
 }
 
+static void check_top_level_result(ExecutionResult result)
+{
+    if (result.returned)
+    {
+        diagnostics_runtime_errorf("E3005", "return can only be used inside a fun block", "return outside a function");
+    }
+
+    if (result.broke || result.continued)
+    {
+        diagnostics_runtime_errorf("E3004", "break and continue can only be used inside a while loop", "break or continue outside a loop");
+    }
+}
+
 static ExecutionResult execute(
     AstNode *node,
     Environment *environment
@@ -2201,6 +2242,15 @@ static ExecutionResult execute(
         case AST_MAP:
         case AST_IMPORT:
             break;
+
+        case AST_MODULE:
+        {
+            const Source *importer = diagnostics_source;
+            diagnostics_source = node->module.source;
+            check_top_level_result(execute(node->module.program, environment));
+            diagnostics_source = importer;
+            break;
+        }
             
         case AST_INDEX_ASSIGNMENT:
         {
@@ -2362,14 +2412,5 @@ void interpreter_run(AstNode *program)
     ExecutionResult result = execute(program, environment);
 
     environment_free(environment);
-
-    if (result.returned)
-    {
-        diagnostics_runtime_errorf("E3005", "return can only be used inside a fun block", "return outside a function");
-    }
-
-    if (result.broke || result.continued)
-    {
-        diagnostics_runtime_errorf("E3004", "break and continue can only be used inside a while loop", "break or continue outside a loop");
-    }
+    check_top_level_result(result);
 }

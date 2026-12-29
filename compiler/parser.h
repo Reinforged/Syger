@@ -4,14 +4,17 @@
 #include "ast.h"
 #include "lexer.h"
 
+typedef struct SourceFile SourceFile;
+
 typedef struct {
     Lexer *lexer;
+    SourceFile *file;
+    int block_depth;
     Token current;
     Token previous;
 } Parser;
 
-void parser_init(Parser *parser, Lexer *lexer);
-
-AstNode *parser_parse(Parser *parser);
+AstNode *parser_parse_file(const char *path, const char *text);
+int parser_is_import_name(const Source *source, const char *name);
 
 #endif

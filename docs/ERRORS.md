@@ -64,6 +64,8 @@ Every code a program can trigger has a test program in [`tests/errors/`](../test
 | [E3024](#e3024) | Map key is not a string or integer |
 | [E3025](#e3025) | `for` over something that can't be looped over |
 | [E3026](#e3026) | Invalid data in an imported file |
+| [E3027](#e3027) | Name not found in an imported `.sg` file |
+| [E3028](#e3028) | Files import each other |
 | [E3029](#e3029) | Text can't be converted to a number |
 | [E3030](#e3030) | Number can't be used for this operation |
 | [E9001](#e9001) | Internal error |
@@ -218,6 +220,8 @@ error[E3001]: variable 'totl' is not defined
 ```
 
 Inside a function you can read globals, but not the variables of the function that called you. Pass them as parameters instead.
+
+`'config' is not an imported .sg file` means `config.name` was used, but `config` isn't a `.sg` file imported above that line. To read a map, use `config["name"]`.
 
 ### E3002
 
@@ -480,6 +484,26 @@ error[E3026]: invalid data in data/broken.json:4: expected ',' or '}' in object
 ```
 
 With the native compiler this is reported at compile time. To check a file without stopping the program, use `load_error(path)`, which returns the message or `""`.
+
+### E3027
+
+The imported `.sg` file has no function or variable with that name at its top level.
+
+```syger
+import "shapes.sg"
+print(shapes.aera(3, 4))
+```
+
+```
+error[E3027]: 'shapes' has no function 'aera'
+  = help: did you mean 'area'?
+```
+
+Names defined inside a function can't be used from another file.
+
+### E3028
+
+Two `.sg` files import each other, directly or through other files. Move the code they share into a third file and import that from both.
 
 ### E3029
 

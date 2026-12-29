@@ -1,0 +1,7 @@
+print("units loaded")
+suffix = "cm2"
+calls = [0]
+
+fun label(value)
+    calls[0] = calls[0] + 1
+    return to_string(value) + " " + suffix

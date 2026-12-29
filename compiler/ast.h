@@ -1,6 +1,7 @@
 #ifndef SYGER_AST_H
 #define SYGER_AST_H
 
+#include "diagnostics.h"
 #include "lexer.h"
 
 typedef enum {
@@ -26,7 +27,8 @@ typedef enum {
     AST_FLOAT,
     AST_MAP,
     AST_FOR,
-    AST_IMPORT
+    AST_IMPORT,
+    AST_MODULE
 } AstNodeType;
 
 typedef struct AstNode AstNode;
@@ -137,10 +139,16 @@ struct AstNode {
         struct {
             char *path;
         } import;
+
+        struct {
+            AstNode *program;
+            const Source *source;
+        } module;
     };
 };
 
 char *ast_intern(const char *name);
+const char *ast_display_name(const char *name);
 
 extern int ast_current_line;
 
@@ -208,6 +216,7 @@ AstNode *ast_create_float(double value);
 AstNode *ast_create_map(AstNode **keys, AstNode **values, int count);
 AstNode *ast_create_for(const char *variable, AstNode *iterable, AstNode *body);
 AstNode *ast_create_import(const char *path);
+AstNode *ast_create_module(AstNode *program, const Source *source);
 void ast_print(AstNode *node, int indent);
 void ast_free(AstNode *node);
 

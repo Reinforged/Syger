@@ -1,0 +1,361 @@
+import "strings.sg"
+import "files.sg"
+import "naming.sg"
+import "lexer.sg"
+
+parser_state = [0, ["EOF", "", 1], 0, []]
+
+fun current_type()
+    return token_at(parser_state[3], parser_state[0])[0]
+
+fun current_token()
+    return token_at(parser_state[3], parser_state[0])
+
+fun advance_token()
+    previous = current_token()
+    if current_type() != "EOF"
+        parser_state[0] = parser_state[0] + 1
+    parser_state[1] = previous
+    return previous
+
+fun match_token(kind)
+    if current_type() == kind
+        advance_token()
+        return true
+    return false
+
+fun parse_error(message)
+    line = current_token()[2]
+    previous = parser_state[1]
+    if previous[0] != "EOF" and (contains(["EOF", "INDENT", "DEDENT"], current_type()) or line > previous[2])
+        line = previous[2]
+    files.compile_error("E2001", line, message, "")
+    return none
+
+fun consume_token(kind, message)
+    if current_type() != kind
+        parse_error(message)
+    return advance_token()
+
+fun parse_member(import_token)
+    import_name = import_token[1]
+    position = index_of(files.file_import_names[files.current_file[0]], import_name)
+    if position < 0
+        files.compile_error("E3001", import_token[2], "'" + import_name + "' is not an imported .sg file", "import the .sg file above this line; to read a map, use name[" + strings.quote_character + "key" + strings.quote_character + "]")
+    target = files.file_import_targets[files.current_file[0]][position]
+    consume_token("DOT", "Expected '.' after an imported file.")
+    member = consume_token("IDENTIFIER", "Expected a name after '.'.")
+    kind = "assign"
+    label = "variable"
+    if current_type() == "LEFT_PAREN"
+        kind = "function"
+        label = "function"
+    names = naming.top_level_names(files.file_statements[target], kind)
+    if not contains(names, member[1])
+        files.compile_error("E3027", member[2], "'" + import_name + "' has no " + label + " '" + member[1] + "'", strings.suggestion(member[1], names, "only names defined at the top level of '" + files.file_paths[target] + "' can be used"))
+    return naming.file_name(target, member[1])
+
+fun parse_array_literal()
+    elements = []
+    while current_type() != "RIGHT_BRACKET"
+        append(elements, parse_expression())
+        if not match_token("COMMA")
+            break
+    consume_token("RIGHT_BRACKET", "Expected ']' after array elements.")
+    return ["array", elements]
+
+fun parse_call(name, line)
+    consume_token("LEFT_PAREN", "Expected '(' after function name.")
+    arguments = []
+    while current_type() != "RIGHT_PAREN"
+        append(arguments, parse_expression())
+        if not match_token("COMMA")
+            break
+    consume_token("RIGHT_PAREN", "Expected ')' after function arguments.")
+    return ["call", name, arguments, line]
+
+fun parse_map_literal()
+    keys = []
+    values = []
+    while current_type() != "RIGHT_BRACE"
+        append(keys, parse_expression())
+        consume_token("COLON", "Expected ':' after map key.")
+        append(values, parse_expression())
+        if not match_token("COMMA")
+            break
+    consume_token("RIGHT_BRACE", "Expected '}' after map entries.")
+    return ["map", keys, values]
+
+fun parse_postfix(node)
+    while match_token("LEFT_BRACKET")
+        index = parse_expression()
+        consume_token("RIGHT_BRACKET", "Expected ']' after array index.")
+        node = ["index", node, index]
+    return node
+
+fun parse_primary()
+    node = none
+    token = none
+    name = ""
+    if match_token("LEFT_PAREN")
+        node = parse_expression()
+        consume_token("RIGHT_PAREN", "Expected ')' after expression.")
+        return parse_postfix(node)
+    if match_token("LEFT_BRACKET")
+        node = parse_array_literal()
+        return parse_postfix(node)
+    if current_type() == "STRING"
+        token = advance_token()
+        return parse_postfix(["string", token[1]])
+    if current_type() == "NUMBER"
+        token = advance_token()
+        return parse_postfix(["integer", token[1]])
+    if current_type() == "FLOAT"
+        token = advance_token()
+        return parse_postfix(["float", token[1]])
+    if match_token("LEFT_BRACE")
+        node = parse_map_literal()
+        return parse_postfix(node)
+    if match_token("TRUE")
+        return parse_postfix(["boolean", true])
+    if match_token("FALSE")
+        return parse_postfix(["boolean", false])
+    if match_token("NONE")
+        return parse_postfix(["none"])
+    if match_token("MINUS")
+        node = ["unary", "-", parse_primary()]
+        return parse_postfix(node)
+    if match_token("NOT")
+        node = ["unary", "not", parse_primary()]
+        return parse_postfix(node)
+    if current_type() == "IDENTIFIER"
+        token = advance_token()
+        if current_type() == "LEFT_PAREN"
+            node = parse_call(naming.call_name(token[1]), token[2])
+        elif current_type() == "DOT"
+            name = parse_member(token)
+            if current_type() == "LEFT_PAREN"
+                node = parse_call(name, token[2])
+            else
+                node = ["variable", name, token[2]]
+        else
+            node = ["variable", naming.own_name(token[1]), token[2]]
+        return parse_postfix(node)
+    parse_error("Expected an expression.")
+    return ["none"]
+
+fun parse_multiplication()
+    left = parse_primary()
+    while current_type() == "STAR" or current_type() == "SLASH" or current_type() == "PERCENT"
+        operator = advance_token()[1]
+        right = parse_primary()
+        left = ["binary", operator, left, right]
+    return left
+
+fun parse_addition()
+    left = parse_multiplication()
+    while current_type() == "PLUS" or current_type() == "MINUS"
+        operator = advance_token()[1]
+        right = parse_multiplication()
+        left = ["binary", operator, left, right]
+    return left
+
+fun parse_comparison()
+    left = parse_addition()
+    while current_type() == "EQUAL_EQUAL" or current_type() == "BANG_EQUAL" or current_type() == "LESS" or current_type() == "LESS_EQUAL" or current_type() == "GREATER" or current_type() == "GREATER_EQUAL"
+        operator = advance_token()[1]
+        right = parse_addition()
+        left = ["binary", operator, left, right]
+    return left
+
+fun parse_not()
+    if match_token("NOT")
+        return ["unary", "not", parse_not()]
+    return parse_comparison()
+
+fun parse_and()
+    left = parse_not()
+    while match_token("AND")
+        right = parse_not()
+        left = ["binary", "and", left, right]
+    return left
+
+fun parse_or()
+    left = parse_and()
+    while match_token("OR")
+        right = parse_and()
+        left = ["binary", "or", left, right]
+    return left
+
+fun parse_expression()
+    return parse_or()
+
+fun parse_block()
+    consume_token("INDENT", "Expected an indented block.")
+    statements = []
+    parser_state[2] = parser_state[2] + 1
+    while current_type() != "DEDENT" and current_type() != "EOF"
+        append(statements, parse_statement())
+    parser_state[2] = parser_state[2] - 1
+    consume_token("DEDENT", "Expected end of block.")
+    return ["block", statements]
+
+fun parse_optional_else()
+    if match_token("ELIF")
+        line = parser_state[1][2]
+        condition = parse_expression()
+        body = parse_block()
+        return ["if", condition, body, parse_optional_else(), line]
+    if match_token("ELSE")
+        return parse_block()
+    return none
+
+fun parse_if_after_keyword()
+    condition = parse_expression()
+    body = parse_block()
+    return ["if", condition, body, parse_optional_else()]
+
+fun parse_function_after_keyword()
+    name_token = consume_token("IDENTIFIER", "Expected a function name.")
+    parameters = []
+    if match_token("LEFT_PAREN")
+        if current_type() != "RIGHT_PAREN"
+            while true
+                parameter = consume_token("IDENTIFIER", "Expected parameter name.")
+                append(parameters, naming.own_name(parameter[1]))
+                if not match_token("COMMA")
+                    break
+        consume_token("RIGHT_PAREN", "Expected ')' after parameters.")
+    body = parse_block()
+    return ["function", naming.own_name(name_token[1]), parameters, body]
+
+fun parse_statement()
+    line = current_token()[2]
+    node = parse_statement_node()
+    append(node, line)
+    return node
+
+fun parse_statement_node()
+    if match_token("FUNCTION")
+        return parse_function_after_keyword()
+    if match_token("IF")
+        return parse_if_after_keyword()
+    if match_token("WHILE")
+        condition = parse_expression()
+        return ["while", condition, parse_block()]
+    if match_token("RETURN")
+        return ["return", parse_expression()]
+    if match_token("BREAK")
+        return ["break"]
+    if match_token("CONTINUE")
+        return ["continue"]
+    if match_token("FOR")
+        variable = consume_token("IDENTIFIER", "Expected a variable name after 'for'.")
+        consume_token("IN", "Expected 'in' after the for loop variable.")
+        iterable = parse_expression()
+        return ["for", naming.own_name(variable[1]), iterable, parse_block()]
+    if match_token("IMPORT")
+        return parse_import_after_keyword()
+
+    if current_type() != "IDENTIFIER"
+        parse_error("Expected a statement.")
+    name_token = advance_token()
+    if match_token("EQUAL")
+        return ["assign", naming.own_name(name_token[1]), parse_expression()]
+    if current_type() == "LEFT_PAREN"
+        return parse_call(naming.call_name(name_token[1]), name_token[2])
+    name = naming.own_name(name_token[1])
+    is_member = current_type() == "DOT"
+    if is_member
+        name = parse_member(name_token)
+        if current_type() == "LEFT_PAREN"
+            return parse_call(name, name_token[2])
+        if current_type() == "EQUAL"
+            parse_error("Names in an imported file can't be reassigned from outside it.")
+    if current_type() == "LEFT_BRACKET"
+        lvalue = parse_postfix(["variable", name, name_token[2]])
+        consume_token("EQUAL", "Expected '=' after indexed array expression.")
+        return ["index_assign", lvalue, parse_expression()]
+    if is_member
+        parse_error("Expected '(' or '[' after an imported name.")
+    parse_error("Expected '=' or '(' after identifier.")
+    return ["none"]
+
+fun parse_import_after_keyword()
+    if current_type() != "STRING"
+        parse_error("Expected a file path in quotes after 'import'.")
+    path_token = advance_token()
+    path = path_token[1]
+    name = ""
+    if match_token("AS")
+        name = consume_token("IDENTIFIER", "Expected a name after 'as'.")[1]
+    else
+        name = default_import_name(path)
+    if ends_with(path, ".sg") and length(path) > 3
+        return import_file(name, path, path_token[2])
+    return ["assign", naming.own_name(name), ["import", path, path_token[2]]]
+
+fun default_import_name(path)
+    start = 0
+    i = 0
+    while i < length(path)
+        if char_at(path, i) == "/"
+            start = i + 1
+        i = i + 1
+    stop = start
+    while stop < length(path) and char_at(path, stop) != "."
+        stop = stop + 1
+    name = substring(path, start, stop)
+    valid = length(name) > 0 and not strings.is_digit(char_at(name, 0))
+    i = 0
+    while i < length(name)
+        if not strings.is_identifier_part(char_at(name, i))
+            valid = false
+        i = i + 1
+    if not valid
+        parse_error("This file name can't be used as a variable name; add 'as name'.")
+    return name
+
+fun import_file(name, path, line)
+    if parser_state[2] > 0
+        files.compile_error("E2001", line, "Import .sg files at the top level, not inside a block.", "")
+    path = files.normalize_path(files.import_path(path))
+    index = index_of(files.file_identities, path)
+    statements = []
+    if index < 0
+        text = files.read_import(path, line)
+        index = length(files.file_paths)
+        statements = parse_file(path, text)
+    elif type_of(files.file_statements[index]) == "none"
+        files.compile_error("E3028", line, "'" + files.file_paths[index] + "' is already being imported", "files can't import each other; move the code they share into a third file")
+    insert(files.file_import_names[files.current_file[0]], 0, name)
+    insert(files.file_import_targets[files.current_file[0]], 0, index)
+    return ["module", statements, index]
+
+fun parse_file(path, text)
+    index = length(files.file_paths)
+    append(files.file_paths, path)
+    append(files.file_texts, text)
+    append(files.file_identities, files.normalize_path(path))
+    append(files.file_statements, none)
+    append(files.file_import_names, [])
+    append(files.file_import_targets, [])
+    importer = files.current_file[0]
+    saved = slice(parser_state, 0, length(parser_state))
+    files.current_file[0] = index
+    parser_state[0] = 0
+    parser_state[1] = ["EOF", "", 1]
+    parser_state[2] = 0
+    parser_state[3] = lexer.scan_tokens(text)
+    statements = parse_program()[1]
+    files.file_statements[index] = statements
+    files.current_file[0] = importer
+    for position in range(length(saved))
+        parser_state[position] = saved[position]
+    return statements
+
+fun parse_program()
+    statements = []
+    while current_type() != "EOF"
+        append(statements, parse_statement())
+    return ["program", statements]

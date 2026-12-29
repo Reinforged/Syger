@@ -1,10 +1,30 @@
 #include "parser.h"
+#include "builtins.h"
 #include "diagnostics.h"
+#include "interpreter.h"
 
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+typedef struct {
+    char *name;
+    SourceFile *file;
+} ImportName;
+
+struct SourceFile {
+    Source source;
+    char *identity;
+    char *directory;
+    char prefix[16];
+    AstNode *program;
+    ImportName *imports;
+    int import_count;
+};
+
+static SourceFile **files = NULL;
+static int file_count = 0;
 
 static void advance(Parser *parser)
 {
@@ -64,6 +84,143 @@ static char *token_to_string(Token token)
     text[token.length] = '\0';
 
     return text;
+}
+
+static void *checked_alloc(size_t size)
+{
+    void *memory = malloc(size);
+
+    if (memory == NULL)
+    {
+        diagnostics_fatal("E0003", "Out of memory.", NULL);
+    }
+
+    return memory;
+}
+
+static char *join_text(const char *first, const char *second)
+{
+    size_t size = strlen(first) + strlen(second) + 1;
+    char *joined = checked_alloc(size);
+    snprintf(joined, size, "%s%s", first, second);
+    return joined;
+}
+
+static char *own_name(Parser *parser, Token token)
+{
+    char *name = token_to_string(token);
+    char *qualified = join_text(parser->file->prefix, name);
+    free(name);
+    return qualified;
+}
+
+static SourceFile *find_import(const SourceFile *file, const char *name)
+{
+    for (int i = 0; i < file->import_count; i++)
+    {
+        if (strcmp(file->imports[i].name, name) == 0)
+        {
+            return file->imports[i].file;
+        }
+    }
+
+    return NULL;
+}
+
+int parser_is_import_name(const Source *source, const char *name)
+{
+    for (int i = 0; i < file_count; i++)
+    {
+        if (&files[i]->source == source)
+        {
+            return find_import(files[i], name) != NULL;
+        }
+    }
+
+    return 0;
+}
+
+static const char *top_level_name(const AstNode *statement, int is_function)
+{
+    if (is_function)
+    {
+        return statement->type == AST_FUNCTION ? statement->function.name : NULL;
+    }
+
+    return statement->type == AST_VARIABLE_DECLARATION ? statement->variable_declaration.name : NULL;
+}
+
+_Noreturn static void unknown_member_error(const SourceFile *file, const Token *token, const char *import_name, const char *member, int is_function)
+{
+    int count = file->program->program.count;
+    const char **candidates = checked_alloc(sizeof(char *) * (size_t)(count + 1));
+
+    for (int i = 0; i < count; i++)
+    {
+        const char *name = top_level_name(file->program->program.statements[i], is_function);
+        candidates[i] = name != NULL ? ast_display_name(name) : NULL;
+    }
+
+    const char *closest = diagnostics_closest_name(member, candidates, count);
+    char message[512];
+    char help[512];
+
+    snprintf(message, sizeof(message), "'%s' has no %s '%s'", import_name, is_function ? "function" : "variable", member);
+
+    if (closest != NULL)
+    {
+        snprintf(help, sizeof(help), "did you mean '%s'?", closest);
+    }
+    else
+    {
+        snprintf(help, sizeof(help), "only names defined at the top level of '%s' can be used", file->source.path);
+    }
+
+    diagnostics_syntax_error(token, "E3027", message, help);
+}
+
+static char *parse_member(Parser *parser)
+{
+    Token import_token = parser->previous;
+    char *import_name = token_to_string(import_token);
+    SourceFile *file = find_import(parser->file, import_name);
+
+    if (file == NULL)
+    {
+        char message[512];
+        snprintf(message, sizeof(message), "'%s' is not an imported .sg file", import_name);
+        diagnostics_syntax_error(&import_token, "E3001", message, "import the .sg file above this line; to read a map, use name[\"key\"]");
+    }
+
+    advance(parser);
+
+    if (parser->current.type != TOKEN_IDENTIFIER)
+    {
+        parser_error(parser, "Expected a name after '.'.");
+    }
+
+    advance(parser);
+
+    Token member_token = parser->previous;
+    int is_function = parser->current.type == TOKEN_LEFT_PAREN;
+    char *member = token_to_string(member_token);
+    char *qualified = join_text(file->prefix, member);
+    const char *interned = ast_intern(qualified);
+    int found = 0;
+
+    for (int i = 0; i < file->program->program.count && !found; i++)
+    {
+        found = top_level_name(file->program->program.statements[i], is_function) == interned;
+    }
+
+    if (!found)
+    {
+        unknown_member_error(file, &member_token, import_name, member, is_function);
+    }
+
+    free(member);
+    free(import_name);
+    return qualified;
 }
 
 static AstNode *parse_string(Parser *parser)
@@ -147,7 +304,8 @@ static AstNode *parse_float(Parser *parser)
     return ast_create_float(value);
 }
 
-static AstNode *parse_call(Parser *parser);
+static AstNode *parse_call(Parser *parser, const char *name);
+static AstNode *parse_own_call(Parser *parser);
 static AstNode *parse_expression(Parser *parser);
 static AstNode *parse_index(Parser *parser, AstNode *array);
 
@@ -343,11 +501,19 @@ static AstNode *parse_primary(Parser *parser)
 
         if (parser->current.type == TOKEN_LEFT_PAREN)
         {
-            node = parse_call(parser);
+            node = parse_own_call(parser);
+        }
+        else if (parser->current.type == TOKEN_DOT)
+        {
+            char *name = parse_member(parser);
+            node = parser->current.type == TOKEN_LEFT_PAREN
+                ? parse_call(parser, name)
+                : ast_create_variable_reference(name);
+            free(name);
         }
         else
         {
-            char *name = token_to_string(parser->previous);
+            char *name = own_name(parser, parser->previous);
             node = ast_create_variable_reference(name);
             free(name);
         }
@@ -504,8 +670,7 @@ static AstNode *parse_expression(Parser *parser)
 
 static AstNode *parse_variable_declaration(Parser *parser)
 {
-    Token name_token = parser->previous;
-    char *name = token_to_string(name_token);
+    char *name = own_name(parser, parser->previous);
 
     consume(
         parser,
@@ -557,10 +722,8 @@ static AstNode *parse_index_assignment(Parser *parser, AstNode *array)
     return assignment;
 }
 
-static AstNode *parse_call(Parser *parser)
+static AstNode *parse_call(Parser *parser, const char *name)
 {
-    char *name = token_to_string(parser->previous);
-
     consume(
         parser,
         TOKEN_LEFT_PAREN,
@@ -605,31 +768,72 @@ static AstNode *parse_call(Parser *parser)
         "Expected ')' after function arguments."
     );
 
-    AstNode *node = ast_create_call(
-        name,
-        arguments,
-        argument_count
-    );
+    return ast_create_call(name, arguments, argument_count);
+}
 
+static AstNode *parse_own_call(Parser *parser)
+{
+    char *name = token_to_string(parser->previous);
+
+    if (!interpreter_is_builtin(name))
+    {
+        free(name);
+        name = own_name(parser, parser->previous);
+    }
+
+    AstNode *node = parse_call(parser, name);
     free(name);
-
     return node;
 }
 
-
-
-void parser_init(Parser *parser, Lexer *lexer)
+static AstNode *parse_identifier_statement(Parser *parser)
 {
-    parser->lexer = lexer;
-
-    parser->current.type = TOKEN_EOF;
-    parser->previous.type = TOKEN_EOF;
-    parser->previous.start = NULL;
-    parser->previous.length = 0;
-    parser->previous.line = 0;
-
+    if (parser->current.type != TOKEN_IDENTIFIER)
+    {
+        parser_error(parser, "Expected a statement.");
+    }
 
     advance(parser);
+
+    if (parser->current.type == TOKEN_EQUAL)
+    {
+        return parse_variable_declaration(parser);
+    }
+
+    if (parser->current.type == TOKEN_LEFT_PAREN)
+    {
+        return parse_own_call(parser);
+    }
+
+    int is_member = parser->current.type == TOKEN_DOT;
+
+    if (!is_member && parser->current.type != TOKEN_LEFT_BRACKET)
+    {
+        parser_error(parser, "Expected '=' or '(' after identifier.");
+    }
+
+    char *name = is_member ? parse_member(parser) : own_name(parser, parser->previous);
+    AstNode *statement = NULL;
+
+    if (is_member && parser->current.type == TOKEN_LEFT_PAREN)
+    {
+        statement = parse_call(parser, name);
+    }
+    else if (parser->current.type == TOKEN_LEFT_BRACKET)
+    {
+        statement = parse_index_assignment(parser, ast_create_variable_reference(name));
+    }
+    else if (parser->current.type == TOKEN_EQUAL)
+    {
+        parser_error(parser, "Names in an imported file can't be reassigned from outside it.");
+    }
+    else
+    {
+        parser_error(parser, "Expected '(' or '[' after an imported name.");
+    }
+
+    free(name);
+    return statement;
 }
 
 static AstNode *parse_if(Parser *parser);
@@ -653,7 +857,7 @@ static AstNode *parse_for(Parser *parser)
     }
 
     advance(parser);
-    char *name = token_to_string(parser->previous);
+    char *name = own_name(parser, parser->previous);
 
     consume(parser, TOKEN_IN, "Expected 'in' after the for loop variable.");
 
@@ -665,6 +869,139 @@ static AstNode *parse_for(Parser *parser)
     return node;
 }
 
+static char *normalize_path(const char *path)
+{
+    char *result = checked_alloc(strlen(path) + 2);
+    size_t length = 0;
+    int absolute = path[0] == '/';
+
+    result[0] = '\0';
+
+    while (*path != '\0')
+    {
+        size_t part = strcspn(path, "/");
+
+        if (part == 2 && memcmp(path, "..", 2) == 0)
+        {
+            char *last = strrchr(result, '/');
+            const char *name = last != NULL ? last + 1 : result;
+
+            if (length > 0 && strcmp(name, "..") != 0)
+            {
+                length = last != NULL ? (size_t)(last - result) : 0;
+                result[length] = '\0';
+                part = 0;
+            }
+            else if (absolute)
+            {
+                part = 0;
+            }
+        }
+        else if (part == 1 && path[0] == '.')
+        {
+            path++;
+            part = 0;
+        }
+
+        if (part > 0)
+        {
+            if (length > 0 || absolute)
+            {
+                result[length++] = '/';
+            }
+
+            memcpy(result + length, path, part);
+            length += part;
+            result[length] = '\0';
+            path += part;
+        }
+        else
+        {
+            path += strspn(path, ".");
+        }
+
+        path += strspn(path, "/");
+    }
+
+    return result;
+}
+
+static SourceFile *add_file(const char *path, const char *text)
+{
+    SourceFile *file = checked_alloc(sizeof(SourceFile));
+    const char *slash = strrchr(path, '/');
+    char *path_copy = join_text(path, "");
+
+    file->source.path = path_copy;
+    file->source.text = text;
+    file->identity = normalize_path(path);
+    file->directory = join_text(path, "");
+    file->directory[slash != NULL ? slash - path + 1 : 0] = '\0';
+    file->prefix[0] = '\0';
+    file->program = NULL;
+    file->imports = NULL;
+    file->import_count = 0;
+
+    if (file_count > 0)
+    {
+        snprintf(file->prefix, sizeof(file->prefix), "%d:", file_count);
+    }
+
+    files = grow_array(files, file_count, sizeof(SourceFile *));
+    files[file_count++] = file;
+    return file;
+}
+
+static void parse_file(SourceFile *file);
+
+static AstNode *import_file(Parser *parser, const char *name, const char *path, const Token *token)
+{
+    char *identity = normalize_path(path);
+    SourceFile *imported = NULL;
+    AstNode *node = NULL;
+
+    for (int i = 0; i < file_count; i++)
+    {
+        if (strcmp(files[i]->identity, identity) == 0)
+        {
+            imported = files[i];
+        }
+    }
+
+    if (imported == NULL)
+    {
+        int line = ast_current_line;
+        diagnostics_line = token->line;
+        Value text = builtin_import(identity);
+        imported = add_file(identity, join_text(text.string, ""));
+        value_free(&text);
+        parse_file(imported);
+        diagnostics_source = &parser->file->source;
+        ast_current_line = line;
+        node = ast_create_module(imported->program, &imported->source);
+    }
+    else if (imported->program == NULL)
+    {
+        char message[512];
+        snprintf(message, sizeof(message), "'%s' is already being imported", imported->source.path);
+        diagnostics_syntax_error(token, "E3028", message, "files can't import each other; move the code they share into a third file");
+    }
+    else
+    {
+        node = ast_create_program();
+    }
+
+    free(identity);
+
+    SourceFile *file = parser->file;
+    file->imports = grow_array(file->imports, file->import_count, sizeof(ImportName));
+    memmove(file->imports + 1, file->imports, sizeof(ImportName) * (size_t)file->import_count);
+    file->imports[0].name = join_text(name, "");
+    file->imports[0].file = imported;
+    file->import_count++;
+    return node;
+}
+
 static AstNode *parse_import(Parser *parser)
 {
     if (parser->current.type != TOKEN_STRING)
@@ -673,6 +1010,7 @@ static AstNode *parse_import(Parser *parser)
     }
 
     advance(parser);
+    Token path_token = parser->previous;
     AstNode *path_node = parse_string(parser);
     char *path = path_node->string.value;
     char *name = NULL;
@@ -721,7 +1059,27 @@ static AstNode *parse_import(Parser *parser)
         name[length] = '\0';
     }
 
-    AstNode *node = ast_create_variable_declaration(name, ast_create_import(path));
+    char *full_path = join_text(path[0] == '/' ? "" : parser->file->directory, path);
+    size_t path_length = strlen(path);
+    AstNode *node = NULL;
+
+    if (path_length > 3 && strcmp(path + path_length - 3, ".sg") == 0)
+    {
+        if (parser->block_depth > 0)
+        {
+            diagnostics_syntax_error(&path_token, "E2001", "Import .sg files at the top level, not inside a block.", NULL);
+        }
+
+        node = import_file(parser, name, full_path, &path_token);
+    }
+    else
+    {
+        char *variable = join_text(parser->file->prefix, name);
+        node = ast_create_variable_declaration(variable, ast_create_import(full_path));
+        free(variable);
+    }
+
+    free(full_path);
     free(name);
     ast_free(path_node);
     return node;
@@ -740,6 +1098,7 @@ static AstNode *parse_block(Parser *parser)
     advance(parser);
 
     AstNode *block = ast_create_program();
+    parser->block_depth++;
 
     while (
         parser->current.type != TOKEN_DEDENT &&
@@ -804,39 +1163,7 @@ static AstNode *parse_block(Parser *parser)
             continue;
         }
 
-        if (parser->current.type != TOKEN_IDENTIFIER)
-        {
-            parser_error(parser, "Expected a statement.");
-        }
-
-        advance(parser);
-
-        AstNode *statement = NULL;
-
-        if (parser->current.type == TOKEN_EQUAL)
-        {
-            statement = parse_variable_declaration(parser);
-        }
-        else if (parser->current.type == TOKEN_LEFT_PAREN)
-        {
-            statement = parse_call(parser);
-        }
-        else if (parser->current.type == TOKEN_LEFT_BRACKET)
-        {
-            char *name = token_to_string(parser->previous);
-            AstNode *array = ast_create_variable_reference(name);
-            free(name);
-            statement = parse_index_assignment(parser, array);
-        }
-        else
-        {
-            parser_error(
-                parser,
-                "Expected '=' or '(' after identifier."
-            );
-        }
-
-        add_statement(block, line, statement);
+        add_statement(block, line, parse_identifier_statement(parser));
     }
 
     if (parser->current.type == TOKEN_DEDENT)
@@ -844,6 +1171,7 @@ static AstNode *parse_block(Parser *parser)
         advance(parser);
     }
 
+    parser->block_depth--;
     return block;
 }
 
@@ -902,7 +1230,7 @@ static AstNode *parse_function(Parser *parser)
 
     advance(parser);
 
-    char *name = token_to_string(parser->previous);
+    char *name = own_name(parser, parser->previous);
 
     char **parameters = NULL;
     int parameter_count = 0;
@@ -933,7 +1261,7 @@ static AstNode *parse_function(Parser *parser)
 
             parameters = new_parameters;
             parameters[parameter_count] =
-                token_to_string(parser->current);
+                own_name(parser, parser->current);
 
             parameter_count++;
             advance(parser);
@@ -986,7 +1314,7 @@ static AstNode *parse_continue(void)
 }
 
 
-AstNode *parser_parse(Parser *parser)
+static AstNode *parse_program(Parser *parser)
 {
     AstNode *program = ast_create_program();
 
@@ -1051,40 +1379,28 @@ AstNode *parser_parse(Parser *parser)
         }
     
 
-        if (parser->current.type != TOKEN_IDENTIFIER)
-        {
-            parser_error(parser, "Expected a statement.");
-        }
-
-        advance(parser);
-
-        AstNode *statement = NULL;
-
-        if (parser->current.type == TOKEN_EQUAL)
-        {
-            statement = parse_variable_declaration(parser);
-        }
-        else if (parser->current.type == TOKEN_LEFT_PAREN)
-        {
-            statement = parse_call(parser);
-        }
-        else if (parser->current.type == TOKEN_LEFT_BRACKET)
-        {
-            char *name = token_to_string(parser->previous);
-            AstNode *array = ast_create_variable_reference(name);
-            free(name);
-            statement = parse_index_assignment(parser, array);
-        }
-        else
-        {
-            parser_error(
-                parser,
-                "Expected '=' or '(' after identifier."
-            );
-        }
-
-        add_statement(program, line, statement);
+        add_statement(program, line, parse_identifier_statement(parser));
     }
 
     return program;
+}
+
+static void parse_file(SourceFile *file)
+{
+    Lexer lexer;
+    Parser parser = {0};
+
+    diagnostics_source = &file->source;
+    lexer_init(&lexer, file->source.text);
+    parser.lexer = &lexer;
+    parser.file = file;
+    advance(&parser);
+    file->program = parse_program(&parser);
+}
+
+AstNode *parser_parse_file(const char *path, const char *text)
+{
+    SourceFile *file = add_file(path, text);
+    parse_file(file);
+    return file->program;
 }

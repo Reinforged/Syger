@@ -1,0 +1,9 @@
+error[E3007]: index 2 is out of bounds for an array of length 1
+ --> tests/errors/data/helpers.sg:4
+  |
+4 |     return items[position]
+  |
+  = help: valid indexes are 0 to 0
+  = note: in function 'pick', called from line 7
+  = note: in function 'third', called from tests/errors/e3007_in_imported_file.sg:4
+  = note: in function 'show', called from tests/errors/e3007_in_imported_file.sg:6

@@ -1,0 +1,262 @@
+import "strings.sg"
+import "files.sg"
+import "builtins.sg"
+import "naming.sg"
+import "scopes.sg"
+
+literal_texts = []
+error_line = [0]
+
+fun undefined_variable(name)
+    short = naming.display_name(name)
+    help = strings.suggestion(short, naming.own_display_names(scopes.visible_names()), "assign a value to it first, e.g. " + short + " = 0")
+    if contains(files.file_import_names[files.current_file[0]], short)
+        help = "this is an imported file; use a name from it, e.g. file.name"
+    files.compile_error("E3001", error_line[0], "variable '" + short + "' is not defined", help)
+    return ""
+
+fun emit_variable_read(name)
+    local = scopes.lookup_local(name)
+    if local != ""
+        return "syger_retain(" + local + ")"
+    if scopes.is_global(name)
+        return "syger_global_get(&" + naming.c_name("g", name) + ", " + strings.c_quote(naming.display_name(name)) + ")"
+    return undefined_variable(name)
+
+fun emit_variable_ptr(name)
+    local = scopes.lookup_local(name)
+    if local != ""
+        return "&" + local
+    if scopes.is_global(name)
+        return "syger_global_ptr(&" + naming.c_name("g", name) + ", " + strings.c_quote(naming.display_name(name)) + ")"
+    return undefined_variable(name)
+
+fun string_literal(text)
+    i = index_of(literal_texts, text)
+    if i < 0
+        append(literal_texts, text)
+        i = length(literal_texts) - 1
+    return "lit_" + to_string(i)
+
+fun is_simple(node)
+    kind = node[0]
+    return kind == "string" or kind == "integer" or kind == "boolean" or kind == "none" or kind == "variable"
+
+fun all_simple(nodes)
+    i = 0
+    while i < length(nodes)
+        if not is_simple(nodes[i])
+            return false
+        i = i + 1
+    return true
+
+fun emit_sequenced(nodes, force_temps)
+    prelude = ""
+    codes = []
+    use_temps = force_temps or not all_simple(nodes)
+    i = 0
+    while i < length(nodes)
+        code = emit_expression(nodes[i])
+        if use_temps
+            temp = scopes.fresh_name("t")
+            prelude = prelude + "SygerValue " + temp + " = " + code + "; "
+            append(codes, temp)
+        else
+            append(codes, code)
+        i = i + 1
+    return [prelude, codes]
+
+fun wrap_sequenced(prelude, expression)
+    if prelude == ""
+        return expression
+    return "({ " + prelude + expression + "; })"
+
+fun is_lvalue(node)
+    if node[0] == "variable"
+        return true
+    if node[0] == "index"
+        return is_lvalue(node[1])
+    return false
+
+fun lvalue_base(node)
+    if node[0] == "variable"
+        return node[1]
+    return lvalue_base(node[1])
+
+fun lvalue_indexes(node)
+    if node[0] == "variable"
+        return []
+    result = lvalue_indexes(node[1])
+    append(result, node[2])
+    return result
+
+fun emit_index_read(base, index_codes)
+    last = length(index_codes) - 1
+    container = emit_place(base, slice(index_codes, 0, last), false)
+    return "syger_index_at(" + container + ", " + index_codes[last] + ")"
+
+fun emit_place(base, index_codes, mutable)
+    pointer = emit_variable_ptr(base)
+    function_name = "syger_elem_ptr("
+    if mutable
+        function_name = "syger_index_ptr("
+    i = 0
+    while i < length(index_codes)
+        pointer = function_name + pointer + ", " + index_codes[i] + ")"
+        i = i + 1
+    return pointer
+
+fun binary_function(operator)
+    if operator == "+"
+        return "syger_add"
+    elif operator == "-"
+        return "syger_sub"
+    elif operator == "*"
+        return "syger_mul"
+    elif operator == "/"
+        return "syger_div"
+    elif operator == "%"
+        return "syger_mod"
+    elif operator == "=="
+        return "syger_eq"
+    elif operator == "!="
+        return "syger_ne"
+    elif operator == "<"
+        return "syger_lt"
+    elif operator == "<="
+        return "syger_le"
+    elif operator == ">"
+        return "syger_gt"
+    elif operator == ">="
+        return "syger_ge"
+    fail("Compile error: unsupported operator " + operator)
+    return ""
+
+fun arity_help(name)
+    function_index = index_of(scopes.function_names, name)
+    if function_index < 0
+        return ""
+    parameters = []
+    for parameter in scopes.function_nodes[function_index][2]
+        append(parameters, naming.display_name(parameter))
+    return "'" + naming.display_name(name) + "' is defined as " + naming.display_name(name) + "(" + join(parameters, ", ") + ")"
+
+fun check_arity(name, expected, actual)
+    if expected != actual
+        files.compile_error("E3003", error_line[0], "function '" + naming.display_name(name) + "' expects " + to_string(expected) + " argument(s), got " + to_string(actual), arity_help(name))
+    return none
+
+fun check_builtin_arity(index, actual)
+    low = builtins.builtin_min_arguments[index]
+    high = builtins.builtin_max_arguments[index]
+    name = builtins.builtin_names[index]
+    if low < 0 or (actual >= low and actual <= high)
+        return none
+    help = "usage: " + builtins.builtin_usages[index]
+    if low == high
+        files.compile_error("E3003", error_line[0], name + " expects " + to_string(low) + " argument(s), got " + to_string(actual), help)
+    files.compile_error("E3003", error_line[0], name + " expects " + to_string(low) + " to " + to_string(high) + " arguments, got " + to_string(actual), help)
+    return none
+
+fun emit_call(node)
+    name = node[1]
+    arguments = node[2]
+    if name == "print" or name == "eprint"
+        result = "({ "
+        i = 0
+        while i < length(arguments)
+            result = result + "syger_b_" + name + "(" + emit_expression(arguments[i]) + "); "
+            i = i + 1
+        return result + "syger_int(0); })"
+    builtin = index_of(builtins.builtin_names, name)
+    if builtin >= 0
+        check_builtin_arity(builtin, length(arguments))
+        if contains(builtins.mutator_names, name)
+            target = arguments[0]
+            if not is_lvalue(target)
+                files.compile_error("E3010", error_line[0], name + " needs a variable or indexed variable as its first argument", "store the array in a variable first, e.g. items = ...; " + name + "(items, ...)")
+            rest = slice(arguments, 1, length(arguments))
+            values = emit_sequenced(rest, true)
+            indexes = emit_sequenced(lvalue_indexes(target), false)
+            call_arguments = [emit_place(lvalue_base(target), indexes[1], true)]
+            i = 0
+            while i < length(values[1])
+                append(call_arguments, values[1][i])
+                i = i + 1
+            return wrap_sequenced(values[0] + indexes[0], "syger_b_" + name + "(" + strings.join_codes(call_arguments) + ")")
+        sequenced = emit_sequenced(arguments, false)
+        return wrap_sequenced(sequenced[0], builtins.builtin_c_name(name, length(arguments)) + "(" + strings.join_codes(sequenced[1]) + ")")
+    function_index = index_of(scopes.function_names, name)
+    if function_index < 0
+        short = naming.display_name(name)
+        all_functions = builtins.builtin_names + naming.own_display_names(scopes.function_names)
+        files.compile_error("E3002", error_line[0], "function '" + short + "' is not defined", strings.suggestion(short, all_functions, "define it with: fun " + short + "(parameters)"))
+    check_arity(name, length(scopes.function_nodes[function_index][2]), length(arguments))
+    sequenced = emit_sequenced(arguments, false)
+    return wrap_sequenced(sequenced[0], naming.c_name("f", name) + "(" + strings.join_codes(sequenced[1]) + ")")
+
+fun emit_expression(node)
+    kind = node[0]
+    if kind == "string"
+        return string_literal(node[1])
+    if kind == "integer"
+        return "syger_int(" + node[1] + "L)"
+    if kind == "float"
+        return "syger_float(" + node[1] + ")"
+    if kind == "map"
+        if length(node[1]) == 0
+            return "syger_map_new(0, NULL)"
+        pairs = []
+        i = 0
+        while i < length(node[1])
+            append(pairs, node[1][i])
+            append(pairs, node[2][i])
+            i = i + 1
+        sequenced = emit_sequenced(pairs, true)
+        return wrap_sequenced(sequenced[0], "syger_map_new(" + to_string(length(node[1])) + ", (SygerValue[]){" + strings.join_codes(sequenced[1]) + "})")
+    if kind == "import"
+        return emit_import(node)
+    if kind == "boolean"
+        if node[1]
+            return "syger_bool(1)"
+        return "syger_bool(0)"
+    if kind == "none"
+        return "syger_none()"
+    if kind == "variable"
+        error_line[0] = node[2]
+        return emit_variable_read(node[1])
+    if kind == "array"
+        elements = node[1]
+        if length(elements) == 0
+            return "syger_array_new(0, NULL)"
+        sequenced = emit_sequenced(elements, length(elements) > 1)
+        return wrap_sequenced(sequenced[0], "syger_array_new(" + to_string(length(elements)) + ", (SygerValue[]){" + strings.join_codes(sequenced[1]) + "})")
+    if kind == "index"
+        if is_lvalue(node)
+            indexes = emit_sequenced(lvalue_indexes(node), false)
+            return wrap_sequenced(indexes[0], emit_index_read(lvalue_base(node), indexes[1]))
+        sequenced = emit_sequenced([node[1], node[2]], true)
+        return wrap_sequenced(sequenced[0], "syger_index(" + strings.join_codes(sequenced[1]) + ")")
+    if kind == "call"
+        error_line[0] = node[3]
+        return emit_call(node)
+    if kind == "unary"
+        if node[1] == "not"
+            return "syger_not(" + emit_expression(node[2]) + ")"
+        return "syger_neg(" + emit_expression(node[2]) + ")"
+    if kind == "binary"
+        operator = node[1]
+        if operator == "and"
+            return "syger_bool(syger_logic_operand(" + emit_expression(node[2]) + ", " + strings.quote_character + "and" + strings.quote_character + ") && syger_logic_operand(" + emit_expression(node[3]) + ", " + strings.quote_character + "and" + strings.quote_character + "))"
+        if operator == "or"
+            return "syger_bool(syger_logic_operand(" + emit_expression(node[2]) + ", " + strings.quote_character + "or" + strings.quote_character + ") || syger_logic_operand(" + emit_expression(node[3]) + ", " + strings.quote_character + "or" + strings.quote_character + "))"
+        sequenced = emit_sequenced([node[2], node[3]], false)
+        return wrap_sequenced(sequenced[0], binary_function(operator) + "(" + strings.join_codes(sequenced[1]) + ")")
+    fail("Compile error: unknown expression node " + kind)
+    return ""
+
+fun emit_import(node)
+    path = files.import_path(node[1])
+    error_line[0] = node[2]
+    text = files.read_import(path, node[2])
+    return "syger_import_embedded(" + strings.c_quote(path) + ", " + strings.c_quote(text) + ", " + to_string(length(text)) + "L)"

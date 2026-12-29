@@ -1,0 +1,199 @@
+import "strings.sg"
+import "files.sg"
+import "naming.sg"
+import "scopes.sg"
+import "expressions.sg"
+
+declared_globals = []
+in_function = [false]
+
+fun emit_releases_until(stop, level)
+    result = ""
+    k = length(scopes.scope_cnames) - 1
+    while k >= stop
+        names = scopes.scope_cnames[k]
+        i = length(names) - 1
+        while i >= 0
+            result = result + strings.spaces(level) + "syger_release(" + names[i] + ");" + strings.NL
+            i = i - 1
+        k = k - 1
+    return result
+
+fun variable_exists(name)
+    if scopes.lookup_local(name) != ""
+        return true
+    if in_function[0]
+        return false
+    return contains(declared_globals, name)
+
+fun emit_assign(node, level)
+    prefix = strings.spaces(level)
+    name = node[1]
+    value = node[2]
+    if variable_exists(name) and value[0] == "binary" and value[1] == "+" and value[2][0] == "variable" and value[2][1] == name
+        temp = scopes.fresh_name("t")
+        return prefix + "{ SygerValue " + temp + " = " + expressions.emit_expression(value[3]) + "; syger_add_assign(" + expressions.emit_variable_ptr(name) + ", " + temp + "); }" + strings.NL
+    code = expressions.emit_expression(value)
+    local = scopes.lookup_local(name)
+    if local != ""
+        return prefix + "syger_set(&" + local + ", " + code + ");" + strings.NL
+    if not in_function[0]
+        if length(scopes.scope_names) == 0 or contains(declared_globals, name)
+            if not contains(declared_globals, name)
+                append(declared_globals, name)
+            return prefix + "syger_set(&" + naming.c_name("g", name) + ", " + code + ");" + strings.NL
+    return prefix + "SygerValue " + scopes.declare_local(name) + " = " + code + ";" + strings.NL
+
+fun emit_index_assign(node, level)
+    target = node[1]
+    value = expressions.emit_sequenced([node[2]], true)
+    indexes = expressions.emit_sequenced(expressions.lvalue_indexes(target), false)
+    last = length(indexes[1]) - 1
+    container = expressions.emit_place(expressions.lvalue_base(target), slice(indexes[1], 0, last), true)
+    place = "syger_index_slot(" + container + ", " + indexes[1][last] + ")"
+    return strings.spaces(level) + "{ " + value[0] + indexes[0] + "syger_set(" + place + ", " + value[1][0] + "); }" + strings.NL
+
+fun emit_block(statements, level, is_loop)
+    scopes.push_scope(is_loop)
+    body = emit_statement_list(statements, level + 1)
+    body = body + emit_releases_until(length(scopes.scope_names) - 1, level + 1)
+    scopes.pop_scope()
+    return strings.spaces(level) + "{" + strings.NL + body + strings.spaces(level) + "}" + strings.NL
+
+fun emit_if(node, level)
+    expressions.error_line[0] = node[4]
+    result = line_marker(node[4], strings.spaces(level))
+    result = result + strings.spaces(level) + "if (syger_truth(" + expressions.emit_expression(node[1]) + "))" + strings.NL
+    result = result + emit_block(node[2][1], level, false)
+    other = node[3]
+    if type_of(other) != "none"
+        result = result + strings.spaces(level) + "else" + strings.NL
+        if other[0] == "block"
+            result = result + emit_block(other[1], level, false)
+        else
+            result = result + strings.spaces(level) + "{" + strings.NL + emit_if(other, level + 1) + strings.spaces(level) + "}" + strings.NL
+    return result
+
+fun line_marker(line, prefix)
+    return prefix + "syger_line = " + to_string(line) + ";" + strings.NL
+
+fun emit_statement(node, level)
+    kind = node[0]
+    prefix = strings.spaces(level)
+    if kind == "block"
+        return emit_block(node[1], level, false)
+    line = node[length(node) - 1]
+    expressions.error_line[0] = line
+    if kind == "assign" or kind == "index_assign" or kind == "call" or kind == "return" or kind == "for"
+        return line_marker(line, prefix) + emit_statement_body(node, level)
+    return emit_statement_body(node, level)
+
+fun emit_statement_body(node, level)
+    kind = node[0]
+    prefix = strings.spaces(level)
+    if kind == "assign"
+        return emit_assign(node, level)
+    if kind == "index_assign"
+        return emit_index_assign(node, level)
+    if kind == "call"
+        return prefix + "syger_release(" + expressions.emit_expression(node) + ");" + strings.NL
+    if kind == "function"
+        return ""
+    if kind == "module"
+        return emit_module(node, level)
+    if kind == "if"
+        return emit_if(node, level)
+    if kind == "while"
+        result = prefix + "while ((syger_line = " + to_string(node[3]) + "), syger_truth(" + expressions.emit_expression(node[1]) + "))" + strings.NL
+        return result + emit_block(node[2][1], level, true)
+    if kind == "block"
+        return emit_block(node[1], level, false)
+    if kind == "for"
+        return emit_for(node, level)
+    if kind == "return"
+        if not in_function[0]
+            files.compile_error("E3005", expressions.error_line[0], "return outside a function", "return can only be used inside a fun block")
+        temp = scopes.fresh_name("r")
+        result = prefix + "{" + strings.NL
+        result = result + prefix + "    SygerValue " + temp + " = " + expressions.emit_expression(node[1]) + ";" + strings.NL
+        result = result + emit_releases_until(0, level + 1)
+        result = result + prefix + "    " + leave_code() + strings.NL
+        return result + prefix + "    return " + temp + ";" + strings.NL + prefix + "}" + strings.NL
+    if kind == "break" or kind == "continue"
+        loop_scope = scopes.innermost_loop_scope()
+        if loop_scope < 0
+            files.compile_error("E3004", expressions.error_line[0], "break or continue outside a loop", "break and continue can only be used inside a while loop")
+        return prefix + "{" + strings.NL + emit_releases_until(loop_scope, level + 1) + prefix + "    " + kind + ";" + strings.NL + prefix + "}" + strings.NL
+    fail("Compile error: unsupported statement " + kind)
+    return ""
+
+fun emit_module(node, level)
+    if length(node[1]) == 0
+        return ""
+    prefix = strings.spaces(level)
+    importer = files.current_file[0]
+    files.current_file[0] = node[2]
+    result = prefix + "syger_source_path = " + strings.c_quote(files.file_paths[node[2]]) + ";" + strings.NL
+    result = result + emit_statement_list(node[1], level)
+    files.current_file[0] = importer
+    return result + prefix + "syger_source_path = " + strings.c_quote(files.file_paths[importer]) + ";" + strings.NL
+
+fun leave_code()
+    if length(files.file_paths) == 1
+        return "syger_leave();"
+    return "syger_leave_file();"
+
+fun emit_for(node, level)
+    prefix = strings.spaces(level)
+    line = node[4]
+    iterable = node[2]
+    result = prefix + "{" + strings.NL
+    scopes.push_scope(false)
+    counter = scopes.fresh_name("t_i")
+    is_range = iterable[0] == "call" and iterable[1] == "range" and length(iterable[2]) >= 1 and length(iterable[2]) <= 3
+    item = ""
+    if is_range
+        arguments = iterable[2]
+        start = "0"
+        stop = ""
+        step = "1"
+        if length(arguments) == 1
+            stop = "syger_range_argument(" + expressions.emit_expression(arguments[0]) + ")"
+        else
+            start = "syger_range_argument(" + expressions.emit_expression(arguments[0]) + ")"
+            stop = "syger_range_argument(" + expressions.emit_expression(arguments[1]) + ")"
+            if length(arguments) == 3
+                step = "syger_range_argument(" + expressions.emit_expression(arguments[2]) + ")"
+        names = [scopes.fresh_name("t_start"), scopes.fresh_name("t_end"), scopes.fresh_name("t_step")]
+        result = result + prefix + "    long " + names[0] + " = " + start + ";" + strings.NL
+        result = result + prefix + "    long " + names[1] + " = " + stop + ";" + strings.NL
+        result = result + prefix + "    long " + names[2] + " = " + step + ";" + strings.NL
+        result = result + prefix + "    syger_range_check_step(" + names[2] + ");" + strings.NL
+        result = result + prefix + "    for (long " + counter + " = " + names[0] + "; " + names[2] + " > 0 ? " + counter + " < " + names[1] + " : " + counter + " > " + names[1] + "; " + counter + " += " + names[2] + ")" + strings.NL
+        item = "syger_int(" + counter + ")"
+    else
+        sequence = scopes.declare_hidden("t_sequence")
+        result = result + prefix + "    SygerValue " + sequence + " = " + expressions.emit_expression(iterable) + ";" + strings.NL
+        count = scopes.fresh_name("t_count")
+        result = result + prefix + "    long " + count + " = syger_iter_count(&" + sequence + ");" + strings.NL
+        result = result + prefix + "    for (long " + counter + " = 0; " + counter + " < " + count + "; " + counter + "++)" + strings.NL
+        item = "syger_iter_item(&" + sequence + ", " + counter + ")"
+    scopes.push_scope(true)
+    variable = scopes.declare_local(node[1])
+    body = prefix + "        syger_line = " + to_string(line) + ";" + strings.NL
+    body = body + prefix + "        SygerValue " + variable + " = " + item + ";" + strings.NL
+    body = body + emit_statement_list(node[3][1], level + 2)
+    body = body + emit_releases_until(length(scopes.scope_names) - 1, level + 2)
+    scopes.pop_scope()
+    result = result + prefix + "    {" + strings.NL + body + prefix + "    }" + strings.NL
+    result = result + emit_releases_until(length(scopes.scope_names) - 1, level + 1)
+    scopes.pop_scope()
+    return result + prefix + "}" + strings.NL
+
+fun emit_statement_list(statements, level)
+    result = ""
+    i = 0
+    while i < length(statements)
+        result = result + emit_statement(statements[i], level)
+        i = i + 1
+    return result

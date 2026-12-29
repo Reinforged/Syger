@@ -1,0 +1,10 @@
+items = [1]
+
+fun pick(position)
+    return items[position]
+
+fun third()
+    return pick(2)
+
+fun greet(name)
+    return "hi " + name
