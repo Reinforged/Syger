@@ -129,4 +129,6 @@ How the self-hosting bootstrap works is described in [docs/SELF_HOSTING.md](docs
 
 ## License
 
-No license yet.
+Syger is licensed under the [Apache License 2.0 with a Runtime Library Exception](LICENSE). Copyright 2026 Reinforged.
+
+The exception means you can share programs you compile with Syger without including its license.
