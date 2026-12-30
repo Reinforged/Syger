@@ -1,0 +1,95 @@
+#!/bin/bash
+set -euo pipefail
+
+SELF="${BASH_SOURCE[0]}"
+while [[ -L "$SELF" ]]; do
+    LINK="$(readlink "$SELF")"
+    [[ "$LINK" == /* ]] || LINK="$(dirname "$SELF")/$LINK"
+    SELF="$LINK"
+done
+ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
+BIN="$ROOT/build/syger"
+export CC="${CC:-clang}"
+
+usage() {
+    cat <<'TEXT'
+Usage:
+  syger <file.sg> [arguments]        run a program
+  syger build <file.sg> [-o <name>]  turn a program into an executable
+  syger test                         run Syger's own tests
+  syger help                         show this message
+TEXT
+}
+
+require_compiler() {
+    command -v "$CC" > /dev/null 2>&1 && return
+    echo "Syger needs a C compiler ($CC), which isn't installed." >&2
+    if [[ "$(uname)" == "Darwin" ]]; then
+        echo "Install it with: xcode-select --install" >&2
+    else
+        echo "Install it with your package manager, e.g.: sudo apt install clang" >&2
+    fi
+    exit 1
+}
+
+update_syger() {
+    if [[ -x "$BIN" && -z "$(find "$ROOT/compiler" -name '*.[ch]' -newer "$BIN")" ]]; then
+        return
+    fi
+    require_compiler
+    echo "Building Syger..." >&2
+    mkdir -p "$ROOT/build"
+    "$CC" -std=gnu17 -O2 "$ROOT"/compiler/*.c -o "$BIN.$$" -lm
+    mv -f "$BIN.$$" "$BIN"
+}
+
+build_program() {
+    local source="" output="" log
+    while [[ $# -gt 0 ]]; do
+        if [[ "$1" == "-o" && $# -ge 2 ]]; then
+            output="$2"
+            shift 2
+        elif [[ -z "$source" && "$1" == *.sg ]]; then
+            source="$1"
+            shift
+        else
+            usage >&2
+            exit 2
+        fi
+    done
+    if [[ -z "$source" ]]; then
+        usage >&2
+        exit 2
+    fi
+    if [[ ! -f "$source" ]]; then
+        echo "Could not open file: $source" >&2
+        exit 1
+    fi
+    output="${output:-$(basename "$source" .sg)}"
+    if [[ -d "$output" ]]; then
+        echo "'$output' is a folder; choose another name with -o" >&2
+        exit 1
+    fi
+    require_compiler
+    SYGER_BOOTSTRAP="$BIN" "$ROOT/scripts/sygerc" "$source" -o "$output" > /dev/null
+    echo "Built $output"
+}
+
+case "${1:-help}" in
+    help|-h|--help)
+        usage
+        ;;
+    test)
+        require_compiler
+        exec "$ROOT/scripts/bootstrap-selfhost.sh"
+        ;;
+    build)
+        shift
+        update_syger
+        build_program "$@"
+        ;;
+    *)
+        update_syger
+        exec "$BIN" "$@"
+        ;;
+esac

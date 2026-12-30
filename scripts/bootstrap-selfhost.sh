@@ -87,6 +87,10 @@ cmp "$BUILD/hello.stage1.c" "$BUILD/hello.stage2.c"
 "$BUILD/SygerCompiler-stage2" examples/hello.sg "$BUILD/hello.stage3.c" > /dev/null
 cmp "$BUILD/hello.stage2.c" "$BUILD/hello.stage3.c"
 
+scripts/syger tests/selfhost/features.sg | cmp tests/selfhost/features.expected.txt -
+scripts/syger build tests/selfhost/features.sg -o "$BUILD/features.command" > /dev/null
+"$BUILD/features.command" | cmp tests/selfhost/features.expected.txt -
+
 printf '[9/9] Wrapper and native-output verification passed.\n'
 printf '\nSelf-host bootstrap passed. Stage2 and stage3 compiler C output is identical.\n'
 printf 'Build artifacts: %s\n' "$BUILD"
