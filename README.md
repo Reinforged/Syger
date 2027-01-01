@@ -14,25 +14,28 @@ for member in team["members"]
 print(settings["TAX_RATE"] * 100)
 ```
 
-## Build and run
-
-You need Clang.
+## Install
 
 ```bash
-clang -Wall -Wextra -std=gnu17 -O2 compiler/*.c -o Syger -lm
-./Syger examples/hello.sg
+git clone https://github.com/Reinforged/Syger.git
+cd Syger
+./install.sh
 ```
 
-Arguments after the file name are available to the program through `args()`.
+This adds a `syger` command that points at this folder, so keep the folder where it is. Syger is built for you, and rebuilt when its source changes. It needs Clang: on a Mac, `xcode-select --install`; on Debian or Ubuntu, `sudo apt install clang`.
 
-## Compile to a native executable
+## Use
 
 ```bash
-./scripts/sygerc examples/hello.sg -o build/hello
-./build/hello
+syger hello.sg                 # run a program
+syger build hello.sg           # turn it into an executable called hello
+syger build hello.sg -o app    # or choose the name
+syger help
 ```
 
-`sygerc` runs `selfhost/compiler.sg` to turn the program into C, then compiles that with Clang. Set `SYGER_KEEP_C=1` to keep the generated C. Compiled programs are faster than the interpreter, most noticeably in code that calls a lot of functions.
+Arguments after the file name are available to the program through `args()`. To use Syger without installing it, run `scripts/syger` instead of `syger`.
+
+`syger build` compiles with `scripts/sygerc`, which runs `selfhost/compiler.sg` to turn the program into C, then compiles that with Clang. Set `SYGER_KEEP_C=1` to keep the generated C. Compiled programs are faster than the interpreter, most noticeably in code that calls a lot of functions.
 
 ## Splitting a program into files
 
@@ -76,19 +79,19 @@ See [examples/import_demo.sg](examples/import_demo.sg).
 Run everything:
 
 ```bash
-./scripts/bootstrap-selfhost.sh
+syger test
 ```
 
-This builds the interpreter, uses it to compile the Syger compiler, then has that compiler compile itself twice and checks the two results are identical. Along the way it runs the test programs on both the interpreter and the compiled versions and checks they print the same thing, and checks every error message in `tests/errors/`. If it ends with `Self-host bootstrap passed`, everything works.
+This runs `scripts/bootstrap-selfhost.sh`, which builds the interpreter, uses it to compile the Syger compiler, then has that compiler compile itself twice and checks the two results are identical. Along the way it runs the test programs on both the interpreter and the compiled versions and checks they print the same thing, and checks every error message in `tests/errors/`. If it ends with `Self-host bootstrap passed`, everything works.
 
 Smaller checks while you work:
 
 ```bash
-./Syger examples/hello.sg                    # language tour, ends with ALL TESTS COMPLETE
-./Syger tests/selfhost/semantics.sg | diff tests/selfhost/semantics.expected.txt -
-./Syger tests/selfhost/features.sg | diff tests/selfhost/features.expected.txt -
-./Syger tests/selfhost/modules.sg | diff tests/selfhost/modules.expected.txt -
-tests/run-error-tests.sh ./Syger build/selfhost/SygerCompiler-stage1
+syger examples/hello.sg                      # language tour, ends with ALL TESTS COMPLETE
+syger tests/selfhost/semantics.sg | diff tests/selfhost/semantics.expected.txt -
+syger tests/selfhost/features.sg | diff tests/selfhost/features.expected.txt -
+syger tests/selfhost/modules.sg | diff tests/selfhost/modules.expected.txt -
+tests/run-error-tests.sh build/syger build/selfhost/SygerCompiler-stage1
 ```
 
 After changing an error message on purpose, regenerate the expected output with `UPDATE=1 tests/run-error-tests.sh ...`.
@@ -139,7 +142,7 @@ compiler/   interpreter in C (lexer, parser, interpreter, values, builtins,
             diagnostics) and data.c, the file-format parsers used by import
 selfhost/   compiler written in Syger (compiler.sg and the files it imports
             from compiler/), plus the C runtime compiled programs use
-scripts/    sygerc and the bootstrap test
+scripts/    the syger command, sygerc and the bootstrap test
 tests/      semantics, feature and import tests, error tests
 docs/       error reference, self-hosting notes
 examples/   hello.sg (a tour of the language), import_demo.sg
