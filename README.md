@@ -16,13 +16,25 @@ print(settings["TAX_RATE"] * 100)
 
 ## Install
 
+On a Mac or Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Reinforged/Syger/main/scripts/get.sh | bash
+```
+
+This puts Syger in `~/.syger` and adds a `syger` command. Run it again to update. To remove Syger, delete that folder and the `syger` link the installer printed.
+
+`syger build` also needs Clang: on a Mac, `xcode-select --install`; on Debian or Ubuntu, `sudo apt install clang`.
+
+### From source
+
 ```bash
 git clone https://github.com/Reinforged/Syger.git
 cd Syger
 ./install.sh
 ```
 
-This adds a `syger` command that points at this folder, so keep the folder where it is. Syger is built for you, and rebuilt when its source changes. It needs Clang: on a Mac, `xcode-select --install`; on Debian or Ubuntu, `sudo apt install clang`.
+The `syger` command then points at this folder, so keep the folder where it is. Syger is built for you with Clang, and rebuilt when its source changes.
 
 ## Use
 
@@ -76,7 +88,7 @@ See [examples/import_demo.sg](examples/import_demo.sg).
 
 ## Testing
 
-Run everything:
+Run everything, from the source folder:
 
 ```bash
 syger test
@@ -95,6 +107,17 @@ tests/run-error-tests.sh build/syger build/selfhost/SygerCompiler-stage1
 ```
 
 After changing an error message on purpose, regenerate the expected output with `UPDATE=1 tests/run-error-tests.sh ...`.
+
+## Releasing
+
+Push a tag that starts with `v`:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+GitHub then tests Syger on a Mac and on Linux, builds the downloads, and publishes the release once all of them pass.
 
 ## How Syger differs from Python
 
@@ -142,7 +165,7 @@ compiler/   interpreter in C (lexer, parser, interpreter, values, builtins,
             diagnostics) and data.c, the file-format parsers used by import
 selfhost/   compiler written in Syger (compiler.sg and the files it imports
             from compiler/), plus the C runtime compiled programs use
-scripts/    the syger command, sygerc and the bootstrap test
+scripts/    the syger command, sygerc, the bootstrap test, packaging and download
 tests/      semantics, feature and import tests, error tests
 docs/       error reference, self-hosting notes
 examples/   hello.sg (a tour of the language), import_demo.sg

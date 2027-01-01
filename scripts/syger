@@ -17,6 +17,7 @@ Usage:
   syger <file.sg> [arguments]        run a program
   syger build <file.sg> [-o <name>]  turn a program into an executable
   syger test                         run Syger's own tests
+  syger version                      show which version this is
   syger help                         show this message
 TEXT
 }
@@ -32,7 +33,12 @@ require_compiler() {
     exit 1
 }
 
+is_download() {
+    [[ -f "$ROOT/VERSION" ]]
+}
+
 update_syger() {
+    is_download && return
     if [[ -x "$BIN" && -z "$(find "$ROOT/compiler" -name '*.[ch]' -newer "$BIN")" ]]; then
         return
     fi
@@ -44,7 +50,7 @@ update_syger() {
 }
 
 build_program() {
-    local source="" output="" log
+    local source="" output=""
     while [[ $# -gt 0 ]]; do
         if [[ "$1" == "-o" && $# -ge 2 ]]; then
             output="$2"
@@ -79,7 +85,18 @@ case "${1:-help}" in
     help|-h|--help)
         usage
         ;;
+    version|--version)
+        if is_download; then
+            echo "Syger $(cat "$ROOT/VERSION")"
+        else
+            echo "Syger (built from source in $ROOT)"
+        fi
+        ;;
     test)
+        if is_download; then
+            echo "The tests are only in the source code: https://github.com/Reinforged/Syger" >&2
+            exit 1
+        fi
         require_compiler
         exec "$ROOT/scripts/bootstrap-selfhost.sh"
         ;;

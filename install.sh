@@ -31,7 +31,7 @@ ln -sfn "$TARGET" "$COMMAND"
 echo "Installed: $COMMAND"
 
 if on_path "$DIRECTORY"; then
-    echo "Try it: syger examples/hello.sg"
+    echo "Try it: syger $ROOT/examples/hello.sg"
 else
     echo "Add it to your PATH by putting this line in ~/.zshrc or ~/.bashrc:"
     echo "  export PATH=\"$DIRECTORY:\$PATH\""
